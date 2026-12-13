@@ -7,7 +7,7 @@
 <div class="grid">
 {% for t in items %}
   <article class="card">
-    <h2><a href="{{ t.url }}" target="_blank" rel="noopener noreferrer">{{ t.title }}</a></h2>
+    <h2>{% if config.DEMO_MODE %}{{ t.title }}{% else %}<a href="{{ t.url }}" target="_blank" rel="noopener noreferrer">{{ t.title }}</a>{% endif %}</h2>
     <p class="muted">{{ t.company }} · {{ t.location }} · {{ t.updated[:10] }}</p>
     <form method="post" class="inline">
       <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="uid" value="{{ t.uid }}">

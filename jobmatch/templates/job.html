@@ -6,7 +6,12 @@
   <h1>{{ job.title }}</h1>
   <p class="muted">{{ job.company }} · {{ job.location }} · posted {{ job.posted }}</p>
   {% for f in r.flags %}<span class="chip warn">{{ f }}</span>{% endfor %}
-  <p><a class="btn" href="{{ job.url }}" target="_blank" rel="noopener noreferrer">View and apply</a></p>
+  {% if config.DEMO_MODE %}
+  <form method="post" action="{{ url_for('track', job_id=job.id) }}">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="status" value="Applied">
+    <p><button name="demo_apply" value="1">Apply (demo)</button></p>
+  </form>
+  {% else %}<p><a class="btn" href="{{ job.url }}" target="_blank" rel="noopener noreferrer">View and apply</a></p>{% endif %}
   <form method="post" action="{{ url_for('track', job_id=job.id) }}" class="inline">
     <input type="hidden" name="csrf" value="{{ csrf_token() }}">
     <select name="status" aria-label="Status"><option value="">Not tracked</option>

@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block body %}
+<form method="post" class="card narrow">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  {% if g.user.plan == 'pro' %}
+    <h1>Your subscription</h1>
+    <table>
+      <tr><th>Plan</th><td>Pro, monthly</td></tr>
+      <tr><th>Price</th><td>{{ pro_price }} CAD</td></tr>
+      <tr><th>Status</th><td>Active (demo)</td></tr>
+    </table>
+    <a class="btn" href="{{ url_for('jobs') }}">Go to jobs</a>
+    <button class="ghost" name="action" value="cancel">Cancel subscription</button>
+  {% else %}
+    <h1>Checkout</h1>
+    <p class="flash"><b>Demo checkout.</b> The card below is a test number. Nothing is sent or charged.</p>
+    <table>
+      <tr><td>Job Match Pro, monthly</td><td>{{ pro_price }}</td></tr>
+      <tr><th>Total today (CAD)</th><th>{{ pro_price }}</th></tr>
+    </table>
+    {# read-only and without a name attribute: no card data can be typed or submitted #}
+    <label for="holder">Name on card</label><input id="holder" value="Alex Sample" readonly>
+    <label for="card">Card number</label><input id="card" value="4242 4242 4242 4242" readonly>
+    <div class="grid">
+      <div><label for="exp">Expiry</label><input id="exp" value="12 / 34" readonly></div>
+      <div><label for="cvc">CVC</label><input id="cvc" value="123" readonly></div>
+    </div>
+    <button>Pay {{ pro_price }} (demo)</button>
+  {% endif %}
+</form>
+{% endblock %}

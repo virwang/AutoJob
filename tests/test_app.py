@@ -104,3 +104,37 @@ def test_demo_mode_takes_no_files_or_real_jobs(tmp_path, monkeypatch):
            content_type="multipart/form-data")
     assert connect(app.config["DB_PATH"]).execute("SELECT skills FROM users").fetchone()[0] == ""
     assert app.extensions["fetch_jobs"]()["fetched"] == 0
+
+
+def test_demo_subscribe(tmp_path, monkeypatch):
+    monkeypatch.setenv("DEMO_MODE", "1")
+    app = create_app({"DB_PATH": str(tmp_path / "d.db"), "SECRET_KEY": "test"})
+    c = signup(app)
+    page = c.get("/subscribe").get_data(as_text=True)
+    assert "Demo checkout" in page and 'name="card"' not in page
+    c.post("/subscribe", data=dict(csrf=token(c, "/subscribe")))
+    plan = lambda: connect(app.config["DB_PATH"]).execute("SELECT plan FROM users").fetchone()[0]
+    assert plan() == "pro"
+    c.post("/subscribe", data=dict(csrf=token(c, "/subscribe"), action="cancel"))
+    assert plan() == "free"
+
+
+def test_no_fake_subscribe_outside_demo(app):
+    c = signup(app)
+    assert c.get("/subscribe").status_code == 404
+
+
+def test_demo_account_is_ready_to_show(tmp_path, monkeypatch):
+    monkeypatch.setenv("DEMO_MODE", "1")
+    app = create_app({"DB_PATH": str(tmp_path / "d.db"), "SECRET_KEY": "test"})
+    save_jobs(connect(app.config["DB_PATH"]), demo_jobs(), 14)
+    c = app.test_client()
+    assert c.post("/demo-login", data=dict(csrf=token(c, "/login"))).status_code == 302
+    assert "Interview" in c.get("/tracker").get_data(as_text=True)
+    c.post("/jobs/3/track", data=dict(csrf=token(c, "/profile"), status="Applied", demo_apply="1"))
+    assert connect(app.config["DB_PATH"]).execute("SELECT status FROM tracked WHERE uid='demo:3'").fetchone()[0] == "Applied"
+
+
+def test_no_demo_login_outside_demo(app):
+    c = app.test_client()
+    assert c.post("/demo-login", data=dict(csrf=token(c))).status_code == 404

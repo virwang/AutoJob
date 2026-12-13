@@ -4,9 +4,10 @@
 <div class="grid">
   <section class="card"><h2>Free</h2><p class="price">$0</p><ul>
     <li>Job list and match score</li><li>Resume skill reading</li><li>Missing skills for each job</li><li>Track up to {{ limit }} jobs</li></ul></section>
-  <section class="card"><h2>Pro</h2><p class="price">Coming soon</p><ul>
+  <section class="card"><h2>Pro</h2><p class="price">{{ pro_price ~ ' CAD / month' if config.DEMO_MODE else 'Coming soon' }}</p><ul>
     <li>Everything in Free</li><li>Required vs nice-to-have gaps, with next steps</li><li>Top missing skills across your best matches</li><li>Unlimited tracking and Excel download</li></ul>
-    <button disabled>Not on sale yet</button></section>
+    {% if config.DEMO_MODE %}<a class="btn" href="{{ url_for('subscribe') if g.user else url_for('register') }}">{{ 'Manage Pro' if g.user and g.user.plan == 'pro' else 'Subscribe' }}</a>
+    {% else %}<button disabled>Not on sale yet</button>{% endif %}</section>
 </div>
 <p class="muted">Planned, not built yet: daily email alerts and resume tailoring.</p>
 {% endblock %}

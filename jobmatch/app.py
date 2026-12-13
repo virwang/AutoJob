@@ -13,6 +13,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from . import db as database
 from .db import db
+from .demo import PRO_PRICE, SAMPLE_RESUME, SAMPLE_TRACKED
 from .matching import analyse, by_category, trend
 from .resume import read_resume
 from .skills import find_skills, normalize
@@ -62,7 +63,8 @@ def create_app(config=None):
     def csrf_token():
         return session.setdefault("csrf", secrets.token_urlsafe(16))
 
-    app.jinja_env.globals.update(csrf_token=csrf_token, statuses=STATUSES)
+    app.jinja_env.globals.update(csrf_token=csrf_token, statuses=STATUSES, pro_price=PRO_PRICE,
+                                 sample_resume=SAMPLE_RESUME)
 
     @app.before_request
     def load_user():
@@ -105,11 +107,36 @@ def create_app(config=None):
     def home():
         return redirect(url_for("jobs" if g.user else "login"))
 
+    def purge_demo_users():
+        db().execute("DELETE FROM users WHERE created < datetime('now','-1 day')")
+        db().commit()
+
+    @app.post("/demo-login")
+    def demo_login():
+        """One click: a throwaway account already filled with fictional data."""
+        if not app.config["DEMO_MODE"]:
+            abort(404)
+        if limited(20):
+            flash("Too many tries. Please wait a few minutes.")
+            return redirect(url_for("login"))
+        purge_demo_users()
+        cur = db().execute("INSERT INTO users(email,password,skills) VALUES(?,?,?)",
+                           (f"guest-{secrets.token_hex(4)}@example.com",
+                            generate_password_hash(secrets.token_urlsafe(24)),
+                            ",".join(sorted(find_skills(SAMPLE_RESUME)))))
+        session.clear()
+        session["uid"] = cur.lastrowid
+        for n, status in SAMPLE_TRACKED:
+            db().execute("""INSERT INTO tracked(user_id,uid,title,company,location,url,status)
+                SELECT ?,uid,title,company,location,url,? FROM jobs WHERE uid=?""",
+                         (cur.lastrowid, status, f"demo:{n}"))
+        db().commit()
+        return redirect(url_for("jobs"))
+
     @app.route("/register", methods=["GET", "POST"])
     def register():
         if app.config["DEMO_MODE"]:  # demo accounts last one day
-            db().execute("DELETE FROM users WHERE created < datetime('now','-1 day')")
-            db().commit()
+            purge_demo_users()
         if request.method == "POST":
             email = request.form.get("email", "").strip().lower()
             password = request.form.get("password", "")
@@ -158,7 +185,11 @@ def create_app(config=None):
         if request.method == "POST":
             skills = normalize(request.form.get("skills", ""))
             upload = request.files.get("resume")
-            if upload and upload.filename and not app.config["DEMO_MODE"]:
+            if request.form.get("sample") and app.config["DEMO_MODE"]:
+                found = find_skills(SAMPLE_RESUME)
+                skills += sorted(found - set(skills))
+                flash(f"Found {len(found)} skills in the sample resume.")
+            elif upload and upload.filename and not app.config["DEMO_MODE"]:
                 try:
                     found = find_skills(read_resume(upload.filename, upload.read()))
                     skills += sorted(found - set(skills))
@@ -207,7 +238,9 @@ def create_app(config=None):
     @login_required
     def track(job_id):
         row = db().execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone() or abort(404)
-        set_status(row, request.form.get("status", ""))
+        saved = set_status(row, request.form.get("status", ""))
+        if saved and app.config["DEMO_MODE"] and request.form.get("demo_apply"):
+            flash("Demo application recorded as Applied. Nothing was sent to anyone.")
         return redirect(url_for("job", job_id=job_id))
 
     def set_status(row, status):
@@ -224,10 +257,11 @@ def create_app(config=None):
             count = db().execute("SELECT COUNT(*) FROM tracked WHERE user_id=?", (g.user["id"],)).fetchone()[0]
             if not is_pro() and count >= FREE_TRACK_LIMIT:
                 flash(f"The free plan tracks {FREE_TRACK_LIMIT} jobs. Remove one, or see Pro.")
-                return
+                return False
             db().execute("INSERT INTO tracked(user_id,uid,title,company,location,url,status) VALUES(?,?,?,?,?,?,?)",
                          (*key, row["title"], row["company"], row["location"], row["url"], status))
         db().commit()
+        return True
 
     def my_tracked():
         return db().execute("SELECT * FROM tracked WHERE user_id=? ORDER BY updated DESC", (g.user["id"],)).fetchall()
@@ -270,6 +304,21 @@ def create_app(config=None):
     @app.get("/plans")
     def plans():
         return render_template("plans.html", limit=FREE_TRACK_LIMIT)
+
+    @app.route("/subscribe", methods=["GET", "POST"])
+    @login_required
+    def subscribe():
+        """Pretend checkout for the demo: no payment, no card details."""
+        if not app.config["DEMO_MODE"]:
+            abort(404)
+        if request.method == "POST":
+            plan = "free" if request.form.get("action") == "cancel" else "pro"
+            db().execute("UPDATE users SET plan=? WHERE id=?", (plan, g.user["id"]))
+            db().commit()
+            flash("Payment complete (demo). You are now on Pro. Nothing was charged." if plan == "pro"
+                  else "You are back on the Free plan.")
+            return redirect(url_for("subscribe"))
+        return render_template("subscribe.html")
 
     @app.get("/privacy")
     def privacy():
