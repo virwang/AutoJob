@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% from "_score.html" import score, adzuna %}
+{% block body %}
+{% if not has_skills %}<p class="flash">Add your skills in <a href="{{ url_for('profile') }}">Profile</a> to see match scores.</p>{% endif %}
+<form class="filters" method="get">
+  <input name="q" value="{{ q }}" placeholder="Job title or company" aria-label="Job title or company">
+  <input name="place" value="{{ place }}" placeholder="Location" aria-label="Location">
+  <button>Search</button>
+</form>
+<p class="muted">{{ total }} job{{ '' if total == 1 else 's' }}, best match first.</p>
+<div class="grid">
+{% for j, r in rows %}
+  <article class="card">
+    {{ score(r) }}
+    <h2><a href="{{ url_for('job', job_id=j.id) }}">{{ j.title }}</a></h2>
+    <p class="muted">{{ j.company }} · {{ j.location }} · {{ j.posted }}{% if j.uid in saved %} · <b>{{ saved[j.uid] }}</b>{% endif %}</p>
+    {% set missing = r.missing_required + r.missing_nice %}
+    {% if missing %}<p>Missing: {% for s in missing[:4] %}<span class="chip miss">{{ s }}</span>{% endfor %}{% if missing|length > 4 %} +{{ missing|length - 4 }}{% endif %}</p>{% endif %}
+    {{ adzuna(j) }}
+  </article>
+{% else %}
+  <p class="card">No jobs found. Try fewer words or clear the location.</p>
+{% endfor %}
+</div>
+<p class="pager">
+  {% if page > 1 %}<a class="btn ghost" href="{{ url_for('jobs', q=q, place=place, page=page-1) }}">Previous</a>{% endif %}
+  {% if more %}<a class="btn ghost" href="{{ url_for('jobs', q=q, place=place, page=page+1) }}">Next</a>{% endif %}
+</p>
+{% endblock %}

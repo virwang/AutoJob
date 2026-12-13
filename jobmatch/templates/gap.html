@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block body %}
+<section class="card">
+  <h1>Your skill gaps</h1>
+  {% if g.user.plan != 'pro' %}
+    <p>Pro shows which missing skills appear most often across your best matches, so you know what to learn first.</p>
+    <p class="muted">On the free plan, open any job to see what it is missing.</p>
+    <a class="btn" href="{{ url_for('plans') }}">See plans</a>
+  {% elif top %}
+    <p class="muted">Most often missing in your {{ count }} best matches:</p>
+    <table><tr><th>Skill</th><th>Jobs asking</th></tr>
+    {% for name, n in top %}<tr><td>{{ name }}</td><td><meter min="0" max="{{ count }}" value="{{ n }}"></meter> {{ n }}</td></tr>{% endfor %}</table>
+  {% else %}
+    <p>Add your skills in <a href="{{ url_for('profile') }}">Profile</a> first.</p>
+  {% endif %}
+</section>
+{% endblock %}

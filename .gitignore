@@ -1,0 +1,11 @@
+.env
+.env.*
+*.pdf
+*.docx
+node_modules/
+
+data/
+__pycache__/
+*.db
+!.env.example
+.venv/

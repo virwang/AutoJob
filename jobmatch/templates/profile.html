@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block body %}
+<form method="post" enctype="multipart/form-data" class="card">
+  <h1>Your profile</h1>
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  {% if not config.DEMO_MODE %}
+  <label for="resume">Upload resume (PDF, DOCX or TXT, max 3 MB)</label>
+  <input id="resume" name="resume" type="file" accept=".pdf,.docx,.txt">
+  <p class="muted">We read the file to find skills, then discard it. Only the skill list is saved.</p>
+  {% endif %}
+  <label for="skills">Your skills (separate with commas)</label>
+  <textarea id="skills" name="skills" rows="6">{{ skills | join(', ') }}</textarea>
+  <label for="title">Target job title (optional)</label>
+  <input id="title" name="title" value="{{ g.user.title }}" placeholder="e.g. developer">
+  <label for="location">Location (optional)</label>
+  <input id="location" name="location" value="{{ g.user.location }}" placeholder="e.g. London">
+  <button>Save</button>
+  <a class="btn ghost" href="{{ url_for('jobs') }}">See my matches</a>
+</form>
+{% endblock %}

@@ -1,0 +1,337 @@
+import hmac
+import io
+import os
+import re
+import secrets
+import time
+from functools import wraps
+
+from flask import (Flask, abort, flash, g, redirect, render_template, request, send_file, session, url_for)
+from openpyxl import Workbook
+from werkzeug.middleware.proxy_fix import ProxyFix
+from werkzeug.security import check_password_hash, generate_password_hash
+
+from . import db as database
+from .db import db
+from .matching import analyse, by_category, trend
+from .resume import read_resume
+from .skills import find_skills, normalize
+from .sources import DEFAULT_QUERIES, fetch_all
+
+FREE_TRACK_LIMIT = 20
+STATUSES = ["Saved", "Applied", "Interview", "Offer", "Rejected", "No Response", "Withdrawn"]
+PAGE_SIZE = 25
+
+
+def stored_key(db_path):
+    """Make a secret key once and keep it beside the database, so sign-ins survive restarts."""
+    path = os.path.join(os.path.dirname(os.path.abspath(db_path)), "secret_key")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    if not os.path.exists(path):
+        with open(path, "w") as f:
+            f.write(secrets.token_hex(32))
+    with open(path) as f:
+        return f.read().strip()
+
+
+def create_app(config=None):
+    app = Flask(__name__)
+    app.config.update(
+        SECRET_KEY=os.environ.get("SECRET_KEY"),
+        DB_PATH=os.environ.get("DB_PATH", "data/jobmatch.db"),
+        MAX_CONTENT_LENGTH=3 * 1024 * 1024,
+        SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_SECURE=os.environ.get("COOKIE_SECURE") == "1",
+        DEMO_MODE=os.environ.get("DEMO_MODE") == "1",
+        MAX_AGE_DAYS=int(os.environ.get("MAX_AGE_DAYS", "14")),
+    )
+    app.config.update(config or {})
+    if not app.config["SECRET_KEY"]:
+        app.config["SECRET_KEY"] = stored_key(app.config["DB_PATH"])
+    if os.environ.get("WEBSITE_SITE_NAME"):
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
+    database.init_app(app)
+    hits = {}
+
+    def limited(limit=10, seconds=600):
+        now = time.time()
+        key = (request.endpoint, (request.remote_addr or "").rsplit(":", 1)[0])
+        recent = [t for t in hits.get(key, []) if now - t < seconds]
+        hits[key] = recent + [now]
+        return len(recent) >= limit
+
+    def csrf_token():
+        return session.setdefault("csrf", secrets.token_urlsafe(16))
+
+    app.jinja_env.globals.update(csrf_token=csrf_token, statuses=STATUSES)
+
+    @app.before_request
+    def load_user():
+        uid = session.get("uid")
+        g.user = db().execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone() if uid else None
+        if request.method == "POST" and not request.path.startswith("/tasks/"):
+            sent = request.form.get("csrf", "")
+            if not sent or not hmac.compare_digest(sent.encode(), session.get("csrf", "").encode()):
+                abort(400, "Your session expired. Reload the page and try again.")
+
+    @app.after_request
+    def headers(resp):
+        resp.headers["Content-Security-Policy"] = "default-src 'self'; frame-ancestors 'none'; form-action 'self'"
+        resp.headers["X-Content-Type-Options"] = "nosniff"
+        resp.headers["X-Robots-Tag"] = "noindex, nofollow"
+        resp.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        if session.get("uid"):
+            resp.headers["Cache-Control"] = "no-store"
+        return resp
+
+    def login_required(view):
+        @wraps(view)
+        def wrapped(*args, **kwargs):
+            if not g.user:
+                return redirect(url_for("login"))
+            return view(*args, **kwargs)
+        return wrapped
+
+    def my_skills():
+        return [s for s in g.user["skills"].split(",") if s]
+
+    def is_pro():
+        return g.user["plan"] == "pro"
+
+    def all_results():
+        have = my_skills()
+        return [(j, analyse(j, have)) for j in db().execute("SELECT * FROM jobs")]
+
+    @app.get("/")
+    def home():
+        return redirect(url_for("jobs" if g.user else "login"))
+
+    @app.route("/register", methods=["GET", "POST"])
+    def register():
+        if app.config["DEMO_MODE"]:  # demo accounts last one day
+            db().execute("DELETE FROM users WHERE created < datetime('now','-1 day')")
+            db().commit()
+        if request.method == "POST":
+            email = request.form.get("email", "").strip().lower()
+            password = request.form.get("password", "")
+            if limited(5):
+                flash("Too many tries. Please wait a few minutes.")
+            elif not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email) or len(email) > 200:
+                flash("Enter a valid email address.")
+            elif not 10 <= len(password) <= 128:
+                flash("Use a password of 10 to 128 characters.")
+            elif not request.form.get("agree"):
+                flash("Please accept the privacy notice.")
+            elif db().execute("SELECT 1 FROM users WHERE email=?", (email,)).fetchone():
+                flash("That email cannot be used. Try signing in.")
+            else:
+                cur = db().execute("INSERT INTO users(email,password) VALUES(?,?)",
+                                   (email, generate_password_hash(password)))
+                db().commit()
+                session.clear()
+                session["uid"] = cur.lastrowid
+                return redirect(url_for("profile"))
+        return render_template("auth.html", mode="register")
+
+    @app.route("/login", methods=["GET", "POST"])
+    def login():
+        if request.method == "POST":
+            if limited(10):
+                flash("Too many tries. Please wait a few minutes.")
+            else:
+                row = db().execute("SELECT * FROM users WHERE email=?",
+                                   (request.form.get("email", "").strip().lower(),)).fetchone()
+                if row and check_password_hash(row["password"], request.form.get("password", "")[:128]):
+                    session.clear()
+                    session["uid"] = row["id"]
+                    return redirect(url_for("jobs"))
+                flash("Wrong email or password.")
+        return render_template("auth.html", mode="login")
+
+    @app.post("/logout")
+    def logout():
+        session.clear()
+        return redirect(url_for("login"))
+
+    @app.route("/profile", methods=["GET", "POST"])
+    @login_required
+    def profile():
+        if request.method == "POST":
+            skills = normalize(request.form.get("skills", ""))
+            upload = request.files.get("resume")
+            if upload and upload.filename and not app.config["DEMO_MODE"]:
+                try:
+                    found = find_skills(read_resume(upload.filename, upload.read()))
+                    skills += sorted(found - set(skills))
+                    flash(f"Found {len(found)} skills in your resume. Check the list and remove any that are wrong.")
+                except ValueError as e:
+                    flash(str(e))
+            else:
+                flash("Profile saved.")
+            db().execute("UPDATE users SET skills=?, title=?, location=? WHERE id=?",
+                         (",".join(skills), request.form.get("title", "").strip()[:80],
+                          request.form.get("location", "").strip()[:80], g.user["id"]))
+            db().commit()
+            return redirect(url_for("profile"))
+        return render_template("profile.html", skills=my_skills())
+
+    @app.get("/jobs")
+    @login_required
+    def jobs():
+        q = request.args.get("q", g.user["title"]).strip().lower()
+        place = request.args.get("place", g.user["location"]).strip().lower()
+        try:
+            page = max(1, int(request.args.get("page", 1)))
+        except ValueError:
+            page = 1
+        words = q.split()
+        rows = [(j, r) for j, r in all_results()
+                if all(w in f"{j['title']} {j['company']}".lower() for w in words)
+                and place in j["location"].lower()]
+        rows.sort(key=lambda x: (x[1]["score"] is not None, x[1]["score"] or 0, x[0]["posted"]), reverse=True)
+        saved = {t["uid"]: t["status"] for t in db().execute("SELECT * FROM tracked WHERE user_id=?", (g.user["id"],))}
+        return render_template("jobs.html", rows=rows[(page - 1) * PAGE_SIZE:page * PAGE_SIZE], total=len(rows),
+                               page=page, more=len(rows) > page * PAGE_SIZE, q=q, place=place, saved=saved,
+                               has_skills=bool(my_skills()))
+
+    @app.get("/jobs/<int:job_id>")
+    @login_required
+    def job(job_id):
+        row = db().execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone() or abort(404)
+        result = analyse(row, my_skills())
+        saved = db().execute("SELECT status FROM tracked WHERE user_id=? AND uid=?",
+                             (g.user["id"], row["uid"])).fetchone()
+        groups = by_category(result["missing_required"] + result["missing_nice"]) if is_pro() else {}
+        return render_template("job.html", job=row, r=result, groups=groups, status=saved["status"] if saved else "")
+
+    @app.post("/jobs/<int:job_id>/track")
+    @login_required
+    def track(job_id):
+        row = db().execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone() or abort(404)
+        set_status(row, request.form.get("status", ""))
+        return redirect(url_for("job", job_id=job_id))
+
+    def set_status(row, status):
+        key = (g.user["id"], row["uid"])
+        exists = db().execute("SELECT 1 FROM tracked WHERE user_id=? AND uid=?", key).fetchone()
+        if not status:
+            db().execute("DELETE FROM tracked WHERE user_id=? AND uid=?", key)
+        elif status not in STATUSES:
+            abort(400)
+        elif exists:
+            db().execute("UPDATE tracked SET status=?, updated=CURRENT_TIMESTAMP WHERE user_id=? AND uid=?",
+                         (status, *key))
+        else:
+            count = db().execute("SELECT COUNT(*) FROM tracked WHERE user_id=?", (g.user["id"],)).fetchone()[0]
+            if not is_pro() and count >= FREE_TRACK_LIMIT:
+                flash(f"The free plan tracks {FREE_TRACK_LIMIT} jobs. Remove one, or see Pro.")
+                return
+            db().execute("INSERT INTO tracked(user_id,uid,title,company,location,url,status) VALUES(?,?,?,?,?,?,?)",
+                         (*key, row["title"], row["company"], row["location"], row["url"], status))
+        db().commit()
+
+    def my_tracked():
+        return db().execute("SELECT * FROM tracked WHERE user_id=? ORDER BY updated DESC", (g.user["id"],)).fetchall()
+
+    @app.route("/tracker", methods=["GET", "POST"])
+    @login_required
+    def tracker():
+        if request.method == "POST":
+            row = db().execute("SELECT * FROM tracked WHERE user_id=? AND uid=?",
+                               (g.user["id"], request.form.get("uid", ""))).fetchone() or abort(404)
+            set_status(row, request.form.get("status", ""))
+            return redirect(url_for("tracker"))
+        return render_template("tracker.html", items=my_tracked(), limit=FREE_TRACK_LIMIT)
+
+    @app.get("/tracker.xlsx")
+    @login_required
+    def export():
+        if not is_pro():
+            return redirect(url_for("plans"))
+        wb = Workbook()
+        ws = wb.active
+        ws.append(["Job Title", "Company", "Location", "Status", "Updated", "Link"])
+        for t in my_tracked():
+            ws.append([t["title"], t["company"], t["location"], t["status"], t["updated"][:10], t["url"]])
+            for cell in ws[ws.max_row]:
+                cell.data_type = "s"  # job text must never run as a formula
+        for col, width in zip("ABCDEF", (40, 28, 24, 14, 12, 60)):
+            ws.column_dimensions[col].width = width
+        out = io.BytesIO()
+        wb.save(out)
+        out.seek(0)
+        return send_file(out, as_attachment=True, download_name="job-tracker.xlsx")
+
+    @app.get("/gap")
+    @login_required
+    def gap():
+        top, count = trend([r for _, r in all_results()]) if is_pro() and my_skills() else ([], 0)
+        return render_template("gap.html", top=top, count=count)
+
+    @app.get("/plans")
+    def plans():
+        return render_template("plans.html", limit=FREE_TRACK_LIMIT)
+
+    @app.get("/privacy")
+    def privacy():
+        return render_template("privacy.html")
+
+    @app.route("/account", methods=["GET", "POST"])
+    @login_required
+    def account():
+        if request.method == "POST":
+            if limited(5) or not check_password_hash(g.user["password"], request.form.get("password", "")[:128]):
+                flash("Wrong password. Nothing was deleted.")
+            else:
+                db().execute("DELETE FROM users WHERE id=?", (g.user["id"],))
+                db().commit()
+                session.clear()
+                flash("Your account and data were deleted.")
+                return redirect(url_for("register"))
+        return render_template("account.html")
+
+    # ---- operator tasks, protected by TASK_TOKEN ----
+    def task_auth():
+        token = os.environ.get("TASK_TOKEN", "")
+        sent = request.headers.get("Authorization", "")
+        if len(token) < 20 or not hmac.compare_digest(sent.encode(), f"Bearer {token}".encode()):
+            abort(404)
+
+    def run_fetch():
+        if app.config["DEMO_MODE"]:
+            return {"fetched": 0, "errors": ["demo mode: real jobs are off"]}
+        days = app.config["MAX_AGE_DAYS"]
+        titles = [r[0] for r in db().execute(
+            "SELECT lower(title) t FROM users WHERE title<>'' GROUP BY t ORDER BY COUNT(*) DESC LIMIT 20")]
+        found, errors = fetch_all(list(dict.fromkeys(titles + DEFAULT_QUERIES)), days)
+        database.save_jobs(db(), found, days)
+        return {"fetched": len(found), "errors": errors}
+
+    @app.post("/tasks/fetch")
+    def task_fetch():
+        task_auth()
+        return run_fetch()
+
+    @app.post("/tasks/set-plan")
+    def task_set_plan():
+        task_auth()
+        plan = request.form.get("plan")
+        if plan not in ("free", "pro"):
+            abort(400)
+        cur = db().execute("UPDATE users SET plan=? WHERE email=?", (plan, request.form.get("email", "").lower()))
+        db().commit()
+        return {"updated": cur.rowcount}
+
+    app.extensions["fetch_jobs"] = run_fetch
+
+    @app.cli.command("fetch-jobs")
+    def fetch_cmd():
+        print(run_fetch())
+
+    @app.cli.command("seed-demo")
+    def seed_cmd():
+        """Fictional jobs for local testing only."""
+        from .demo import demo_jobs
+        database.save_jobs(db(), demo_jobs(), app.config["MAX_AGE_DAYS"])
+        print("Demo jobs added.")
+
+    return app

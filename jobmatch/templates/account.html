@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block body %}
+<section class="card narrow"><h1>Account</h1><p>{{ g.user.email }} · {{ 'Pro' if g.user.plan == 'pro' else 'Free' }} plan</p>
+  <form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="ghost">Sign out</button></form>
+</section>
+<form method="post" class="card narrow"><h2>Delete account</h2>
+  <p class="muted">This removes your profile and tracker for good.</p>
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <label for="password">Your password</label><input id="password" name="password" type="password" required autocomplete="current-password">
+  <button class="danger">Delete my account</button>
+</form>
+{% endblock %}

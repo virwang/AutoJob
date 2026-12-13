@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Tracker</h1>
+<p class="muted">{{ items|length }}{% if g.user.plan != 'pro' %} of {{ limit }}{% endif %} jobs tracked.
+  {% if g.user.plan == 'pro' %}<a class="btn ghost" href="{{ url_for('export') }}">Download Excel</a>
+  {% else %}<a href="{{ url_for('plans') }}">Excel export is a Pro feature.</a>{% endif %}</p>
+<div class="grid">
+{% for t in items %}
+  <article class="card">
+    <h2><a href="{{ t.url }}" target="_blank" rel="noopener noreferrer">{{ t.title }}</a></h2>
+    <p class="muted">{{ t.company }} · {{ t.location }} · {{ t.updated[:10] }}</p>
+    <form method="post" class="inline">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="uid" value="{{ t.uid }}">
+      <select name="status" aria-label="Status">{% for s in statuses %}<option {{ 'selected' if s == t.status }}>{{ s }}</option>{% endfor %}<option value="">Remove</option></select>
+      <button class="ghost">Save</button>
+    </form>
+  </article>
+{% else %}<p class="card">No tracked jobs yet.</p>{% endfor %}
+</div>
+{% endblock %}

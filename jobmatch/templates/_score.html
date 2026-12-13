@@ -1,0 +1,7 @@
+{% macro score(r) %}
+{% if r.score is none %}<span class="score none" title="The ad lists too few skills to score">n/a</span>
+{% else %}<span class="score {{ 'high' if r.score >= 70 else 'mid' if r.score >= 40 else 'low' }}">{{ r.score }}%</span>{% endif %}
+{% endmacro %}
+{% macro adzuna(job) %}
+{% if job.source == 'adzuna' %}<a class="adzuna" href="https://www.adzuna.ca" rel="noopener" target="_blank">Jobs by Adzuna</a>{% endif %}
+{% endmacro %}

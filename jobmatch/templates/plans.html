@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Plans</h1>
+<div class="grid">
+  <section class="card"><h2>Free</h2><p class="price">$0</p><ul>
+    <li>Job list and match score</li><li>Resume skill reading</li><li>Missing skills for each job</li><li>Track up to {{ limit }} jobs</li></ul></section>
+  <section class="card"><h2>Pro</h2><p class="price">Coming soon</p><ul>
+    <li>Everything in Free</li><li>Required vs nice-to-have gaps, with next steps</li><li>Top missing skills across your best matches</li><li>Unlimited tracking and Excel download</li></ul>
+    <button disabled>Not on sale yet</button></section>
+</div>
+<p class="muted">Planned, not built yet: daily email alerts and resume tailoring.</p>
+{% endblock %}
