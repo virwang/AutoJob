@@ -17,9 +17,14 @@
     {% if mode == 'register' %}minlength="10" autocomplete="new-password"{% else %}autocomplete="current-password"{% endif %}>
   {% if mode == 'register' %}
   <p class="muted">At least 10 characters.</p>
-  <label class="check"><input type="checkbox" name="agree" required> I accept the <a href="{{ url_for('privacy') }}">privacy notice</a>.</label>
+  <label>Data use notice</label>
+  <div id="notice" class="notice" tabindex="0">{{ notice }}</div>
+  <p id="hint" class="muted">Scroll to the end of the notice to continue.</p>
+  <label class="check"><input type="checkbox" id="agree" name="agree" required disabled> I have read and accept the data use notice.</label>
   {% endif %}
-  <button>{{ 'Register' if mode == 'register' else 'Sign in' }}</button>
+  <button id="submit" {{ 'disabled' if mode == 'register' }}>{{ 'Register' if mode == 'register' else 'Sign in' }}</button>
+  {% if mode == 'register' %}<noscript><p class="flash">Turn on JavaScript to register.</p></noscript>
+  <script src="{{ url_for('static', filename='consent.js') }}"></script>{% endif %}
   <p class="muted">{% if mode == 'register' %}Have an account? <a href="{{ url_for('login') }}">Sign in</a>
   {% else %}New here? <a href="{{ url_for('register') }}">Register free</a>{% endif %}</p>
 </form>

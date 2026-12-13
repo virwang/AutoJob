@@ -12,6 +12,8 @@ CREATE TABLE IF NOT EXISTS jobs(id INTEGER PRIMARY KEY, uid TEXT UNIQUE NOT NULL
 CREATE TABLE IF NOT EXISTS tracked(user_id INTEGER REFERENCES users(id) ON DELETE CASCADE, uid TEXT,
   title TEXT, company TEXT, location TEXT, url TEXT, status TEXT, updated TEXT DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY(user_id, uid));
+CREATE TABLE IF NOT EXISTS timeline(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind TEXT, title TEXT, org TEXT, start TEXT, "end" TEXT, details TEXT);
 """
 
 
@@ -32,6 +34,9 @@ def db():
 def init_app(app):
     con = connect(app.config["DB_PATH"])
     con.executescript(SCHEMA)
+    if "consent" not in [c["name"] for c in con.execute("PRAGMA table_info(users)")]:
+        con.execute("ALTER TABLE users ADD COLUMN consent TEXT")
+        con.commit()
     con.close()
 
     @app.teardown_appcontext
@@ -39,6 +44,12 @@ def init_app(app):
         con = g.pop("db", None)
         if con:
             con.close()
+
+
+def save_timeline(con, user_id, entries):
+    for e in entries:
+        con.execute('INSERT INTO timeline(user_id,kind,title,org,start,"end",details) VALUES(?,?,?,?,?,?,?)',
+                    (user_id, e["kind"], e["title"], e["org"], e["start"], e["end"], e["details"]))
 
 
 def save_jobs(con, jobs, days):

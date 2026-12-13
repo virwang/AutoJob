@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% macro fields(e) %}
+  <label>Type<select name="kind">{% for k in kinds %}<option {{ 'selected' if e and e.kind == k }}>{{ k }}</option>{% endfor %}</select></label>
+  <label>Title<input name="title" required maxlength="120" value="{{ e.title if e }}"></label>
+  <label>Organisation<input name="org" maxlength="160" value="{{ e.org if e }}"></label>
+  <label>Start (YYYY-MM or YYYY)<input name="start" required pattern="(19|20)\d\d(-(0[1-9]|1[0-2]))?" value="{{ e.start if e }}"></label>
+  <label>End (YYYY-MM, YYYY or present)<input name="end" pattern="(19|20)\d\d(-(0[1-9]|1[0-2]))?|present" value="{{ e.end if e }}"></label>
+  <label>Details<textarea name="details" rows="4" maxlength="3000">{{ e.details if e }}</textarea></label>
+{% endmacro %}
+{% block body %}
+{% include "_steps.html" %}
+<h1>Timeline</h1>
+<p class="muted">Read automatically from your resume. Please check it, because automatic reading can make mistakes.
+  <a href="{{ url_for('profile') }}">Upload a resume</a></p>
+{% if groups %}<section class="card"><h2>Skills</h2>
+  {% for category, names in groups %}<h3>{{ category }}</h3><p>{% for name, year in names %}<span class="chip">{{ name }}{% if year %} <span class="muted">since {{ year }}</span>{% endif %}</span>{% endfor %}</p>{% endfor %}
+</section>{% endif %}
+<ol class="timeline">
+{% for e in items %}
+  <li class="card {{ e.kind | lower }}">
+    <p class="when">{{ e.dates }}{% if e.length %} · {{ e.length }}{% endif %} <span class="badge">{{ e.kind }}</span></p>
+    <h2>{{ e.title }}</h2>
+    {% if e.org %}<p class="muted">{{ e.org }}</p>{% endif %}
+    {% if e.details %}<details><summary>Details</summary><p class="desc">{{ e.details }}</p></details>{% endif %}
+    {% if e.skills %}<p>{% for s in e.skills %}<span class="chip">{{ s }}</span>{% endfor %}</p>{% endif %}
+    <details><summary>Edit</summary>
+      <form method="post" action="{{ url_for('save_entry') }}">
+        <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="id" value="{{ e.id }}">
+        {{ fields(e) }}
+        <button>Save</button> <button class="danger" name="delete" value="1" formnovalidate>Delete entry</button>
+      </form>
+    </details>
+  </li>
+{% else %}
+  <li class="card"><p>No entries yet.</p><a class="btn" href="{{ url_for('profile') }}">Upload a resume</a></li>
+{% endfor %}
+</ol>
+<details class="card"><summary>Add an entry</summary>
+  <form method="post" action="{{ url_for('save_entry') }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}">{{ fields(none) }}<button>Add</button></form>
+</details>
+{% endblock %}

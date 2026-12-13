@@ -4,6 +4,7 @@ import os
 import re
 import secrets
 import time
+from datetime import date
 from functools import wraps
 
 from flask import (Flask, abort, flash, g, redirect, render_template, request, send_file, session, url_for)
@@ -15,13 +16,17 @@ from . import db as database
 from .db import db
 from .demo import PRO_PRICE, SAMPLE_RESUME, SAMPLE_TRACKED
 from .matching import analyse, by_category, trend
+from .notice import notice_html
 from .resume import read_resume
 from .skills import find_skills, normalize
 from .sources import DEFAULT_QUERIES, fetch_all
+from .timeline import build_view, parse, skill_summary, valid_date
 
 FREE_TRACK_LIMIT = 20
 STATUSES = ["Saved", "Applied", "Interview", "Offer", "Rejected", "No Response", "Withdrawn"]
 PAGE_SIZE = 25
+KINDS = ["Work", "Education", "Project", "Certificate", "Volunteer", "Activity", "Award"]
+NOTICE_VERSION = "V1.1.1"
 
 
 def stored_key(db_path):
@@ -46,12 +51,15 @@ def create_app(config=None):
         MAX_AGE_DAYS=int(os.environ.get("MAX_AGE_DAYS", "14")),
     )
     app.config.update(config or {})
+    # Real uploads are always on for a private copy. A public demo must switch them on.
+    app.config.setdefault("ALLOW_UPLOAD", not app.config["DEMO_MODE"] or os.environ.get("ALLOW_UPLOAD") == "1")
     if not app.config["SECRET_KEY"]:
         app.config["SECRET_KEY"] = stored_key(app.config["DB_PATH"])
     if os.environ.get("WEBSITE_SITE_NAME"):
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
     database.init_app(app)
     hits = {}
+    last_purge = [0.0]
 
     def limited(limit=10, seconds=600):
         now = time.time()
@@ -68,6 +76,9 @@ def create_app(config=None):
 
     @app.before_request
     def load_user():
+        if app.config["DEMO_MODE"] and time.time() - last_purge[0] > 3600:
+            last_purge[0] = time.time()
+            purge_demo_users()
         uid = session.get("uid")
         g.user = db().execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone() if uid else None
         if request.method == "POST" and not request.path.startswith("/tasks/"):
@@ -130,6 +141,7 @@ def create_app(config=None):
             db().execute("""INSERT INTO tracked(user_id,uid,title,company,location,url,status)
                 SELECT ?,uid,title,company,location,url,? FROM jobs WHERE uid=?""",
                          (cur.lastrowid, status, f"demo:{n}"))
+        database.save_timeline(db(), cur.lastrowid, parse(SAMPLE_RESUME))
         db().commit()
         return redirect(url_for("jobs"))
 
@@ -147,17 +159,17 @@ def create_app(config=None):
             elif not 10 <= len(password) <= 128:
                 flash("Use a password of 10 to 128 characters.")
             elif not request.form.get("agree"):
-                flash("Please accept the privacy notice.")
+                flash("Please read and accept the data use notice.")
             elif db().execute("SELECT 1 FROM users WHERE email=?", (email,)).fetchone():
                 flash("That email cannot be used. Try signing in.")
             else:
-                cur = db().execute("INSERT INTO users(email,password) VALUES(?,?)",
-                                   (email, generate_password_hash(password)))
+                cur = db().execute("INSERT INTO users(email,password,consent) VALUES(?,?,?)",
+                                   (email, generate_password_hash(password), f"{NOTICE_VERSION} {date.today()}"))
                 db().commit()
                 session.clear()
                 session["uid"] = cur.lastrowid
                 return redirect(url_for("profile"))
-        return render_template("auth.html", mode="register")
+        return render_template("auth.html", mode="register", notice=notice_html())
 
     @app.route("/login", methods=["GET", "POST"])
     def login():
@@ -185,25 +197,74 @@ def create_app(config=None):
         if request.method == "POST":
             skills = normalize(request.form.get("skills", ""))
             upload = request.files.get("resume")
+            text = None
             if request.form.get("sample") and app.config["DEMO_MODE"]:
-                found = find_skills(SAMPLE_RESUME)
-                skills += sorted(found - set(skills))
-                flash(f"Found {len(found)} skills in the sample resume.")
-            elif upload and upload.filename and not app.config["DEMO_MODE"]:
-                try:
-                    found = find_skills(read_resume(upload.filename, upload.read()))
-                    skills += sorted(found - set(skills))
-                    flash(f"Found {len(found)} skills in your resume. Check the list and remove any that are wrong.")
-                except ValueError as e:
-                    flash(str(e))
+                text = SAMPLE_RESUME
+            elif upload and upload.filename and app.config["ALLOW_UPLOAD"]:
+                if not g.user["consent"] and not request.form.get("agree"):
+                    flash("Please read and accept the data use notice before uploading.")
+                elif limited(10):
+                    flash("Too many tries. Please wait a few minutes.")
+                else:
+                    try:
+                        text = read_resume(upload.filename, upload.read())
+                    except ValueError as e:
+                        flash(str(e))
+                    if text is not None:
+                        db().execute("UPDATE users SET consent=coalesce(consent, ?) WHERE id=?",
+                                     (f"{NOTICE_VERSION} {date.today()}", g.user["id"]))
             else:
                 flash("Profile saved.")
+            if text is not None:
+                skills = sorted(find_skills(text))
+                entries = parse(text)
+                if entries:
+                    db().execute("DELETE FROM timeline WHERE user_id=?", (g.user["id"],))
+                    database.save_timeline(db(), g.user["id"], entries)
+                flash(f"Found {len(skills)} skills and {len(entries)} timeline entries. Please check them."
+                      if entries else f"Found {len(skills)} skills, but no dated entries. You can add entries by hand.")
             db().execute("UPDATE users SET skills=?, title=?, location=? WHERE id=?",
                          (",".join(skills), request.form.get("title", "").strip()[:80],
                           request.form.get("location", "").strip()[:80], g.user["id"]))
             db().commit()
-            return redirect(url_for("profile"))
+            return redirect(url_for("timeline" if text is not None else "profile"))
         return render_template("profile.html", skills=my_skills())
+
+    @app.get("/timeline")
+    @login_required
+    def timeline():
+        rows = db().execute("SELECT * FROM timeline WHERE user_id=?", (g.user["id"],)).fetchall()
+        items = build_view([dict(r) for r in rows], date.today())
+        return render_template("timeline.html", items=items, groups=skill_summary(my_skills(), items), kinds=KINDS)
+
+    @app.post("/timeline/entry")
+    @login_required
+    def save_entry():
+        f = request.form
+        entry_id = f.get("id", "")
+        if entry_id and not db().execute("SELECT 1 FROM timeline WHERE id=? AND user_id=?",
+                                         (entry_id, g.user["id"])).fetchone():
+            abort(404)
+        if f.get("delete"):
+            db().execute("DELETE FROM timeline WHERE id=? AND user_id=?", (entry_id, g.user["id"]))
+        else:
+            e = dict(kind=f.get("kind") if f.get("kind") in KINDS else "Work", title=f.get("title", "").strip()[:120],
+                     org=f.get("org", "").strip()[:160], start=valid_date(f.get("start")),
+                     end=valid_date(f.get("end"), allow_present=True), details=f.get("details", "").strip()[:3000])
+            if not e["title"] or not e["start"]:
+                flash("A title and a start date are needed.")
+                return redirect(url_for("timeline"))
+            if entry_id:
+                db().execute('UPDATE timeline SET kind=?,title=?,org=?,start=?,"end"=?,details=? WHERE id=?',
+                             (e["kind"], e["title"], e["org"], e["start"], e["end"], e["details"], entry_id))
+            else:
+                database.save_timeline(db(), g.user["id"], [e])
+            # skills named in a new or changed entry join the skill list
+            extra = find_skills(f"{e['title']}\n{e['org']}\n{e['details']}") - set(my_skills())
+            db().execute("UPDATE users SET skills=? WHERE id=?",
+                         (",".join(my_skills() + sorted(extra)), g.user["id"]))
+        db().commit()
+        return redirect(url_for("timeline"))
 
     @app.get("/jobs")
     @login_required
@@ -322,13 +383,15 @@ def create_app(config=None):
 
     @app.get("/privacy")
     def privacy():
-        return render_template("privacy.html")
+        return render_template("privacy.html", notice=notice_html())
 
     @app.route("/account", methods=["GET", "POST"])
     @login_required
     def account():
         if request.method == "POST":
-            if limited(5) or not check_password_hash(g.user["password"], request.form.get("password", "")[:128]):
+            guest = app.config["DEMO_MODE"] and g.user["email"].startswith("guest-")
+            if not guest and (limited(5) or not check_password_hash(g.user["password"],
+                                                                    request.form.get("password", "")[:128])):
                 flash("Wrong password. Nothing was deleted.")
             else:
                 db().execute("DELETE FROM users WHERE id=?", (g.user["id"],))

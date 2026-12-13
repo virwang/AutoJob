@@ -5,13 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}Job Match{% endblock %}</title>
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+<script src="{{ url_for('static', filename='theme.js') }}"></script>
 </head>
 <body>
 <header><a class="brand" href="/">Job Match <small>Canada</small></a>
-{% if g.user %}<span class="badge {{ g.user.plan }}">{{ 'Pro' if g.user.plan == 'pro' else 'Free' }}</span>{% endif %}</header>
+<div class="tools">{% if g.user %}<span class="badge {{ g.user.plan }}">{{ 'Pro' if g.user.plan == 'pro' else 'Free' }}</span>{% endif %}
+<button type="button" id="theme" class="toggle" hidden></button></div></header>
 <nav>
 {% if g.user %}
-  {% for ep, label in [('jobs','Jobs'),('gap','Gap'),('tracker','Tracker'),('profile','Profile'),('account','Account')] %}
+  {% for ep, label in [('jobs','Jobs'),('timeline','Timeline'),('gap','Gap'),('tracker','Tracker'),('profile','Profile'),('account','Account')] %}
   <a href="{{ url_for(ep) }}" {% if request.endpoint == ep %}class="on" aria-current="page"{% endif %}>{{ label }}</a>
   {% endfor %}
 {% else %}
@@ -19,10 +21,10 @@
 {% endif %}
 </nav>
 <main>
-{% if config.DEMO_MODE %}<p class="flash"><b>Demo with fictional data.</b> Use a made-up email and a password you use nowhere else. Accounts are removed after about a day.</p>{% endif %}
+{% if config.DEMO_MODE %}<p class="flash"><b>Demo.</b> Jobs, companies and payments are fictional. Use a password you use nowhere else. Accounts are removed after about a day.</p>{% endif %}
 {% for m in get_flashed_messages() %}<p class="flash" role="status">{{ m }}</p>{% endfor %}
 {% block body %}{% endblock %}
 </main>
-<footer><a href="{{ url_for('plans') }}">Plans</a> · <a href="{{ url_for('privacy') }}">Privacy</a></footer>
+<footer><a href="{{ url_for('plans') }}">Plans</a> · <a href="{{ url_for('privacy') }}">Data use</a></footer>
 </body>
 </html>

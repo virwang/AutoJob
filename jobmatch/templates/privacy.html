@@ -1,11 +1,4 @@
 {% extends "base.html" %}
 {% block body %}
-<section class="card"><h1>Privacy notice</h1>
-<p><b>We keep:</b> your email, a scrambled (hashed) password, your skill list, target title, location and tracked jobs.</p>
-<p><b>We do not keep:</b> your resume file or its text.</p>
-<p><b>Use:</b> only to run this service. We do not sell or share your data.</p>
-<p><b>Cookies:</b> one sign-in cookie. No ads or tracking.</p>
-<p><b>Hosting:</b> {% if config.DEMO_MODE %}a demo site with fictional jobs. Do not enter real personal information.{% else %}a computer run by the person who invited you. It is closed to the public internet. That person can access the stored data.{% endif %}</p>
-<p><b>Delete:</b> you can delete your account and data any time on the Account page.</p>
-</section>
+<section class="card">{{ notice }}</section>
 {% endblock %}

@@ -7,6 +7,7 @@ if not exist .venv\Scripts\python.exe goto nopython
 .venv\Scripts\python.exe -m pip install -q -r requirements.txt
 if errorlevel 1 goto failed
 set DEMO_MODE=1
+set ALLOW_UPLOAD=1
 set DB_PATH=data\demo.db
 set COOKIE_SECURE=
 .venv\Scripts\python.exe -m flask --app jobmatch.app seed-demo

@@ -1,16 +1,22 @@
 {% extends "base.html" %}
 {% block body %}
+{% include "_steps.html" %}
 <form method="post" enctype="multipart/form-data" class="card">
   <h1>Your profile</h1>
   <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-  {% if not config.DEMO_MODE %}
-  <label for="resume">Upload resume (PDF, DOCX or TXT, max 3 MB)</label>
-  <input id="resume" name="resume" type="file" accept=".pdf,.docx,.txt">
-  <p class="muted">We read the file to find skills, then discard it. Only the skill list is saved.</p>
-  {% else %}
-  <label>Resume</label>
+  {% if config.ALLOW_UPLOAD %}
+  <div class="drop">
+  <label for="resume">Upload your resume (PDF only, max 3 MB)</label>
+  <input id="resume" name="resume" type="file" accept=".pdf,application/pdf">
+  <p class="muted">We read the file to build your timeline and skill list, then discard the file. English resumes work best.
+    <a href="{{ url_for('privacy') }}">Data use notice</a></p>
+  {% if not g.user.consent %}<label class="check"><input type="checkbox" name="agree"> I have read and accept the data use notice (needed to upload).</label>{% endif %}
+  <button>Upload and build timeline</button>
+  </div>
+  {% endif %}
+  {% if config.DEMO_MODE %}
   <details><summary>Sample resume (fictional)</summary><p class="desc muted">{{ sample_resume }}</p></details>
-  <button class="ghost" name="sample" value="1">Read skills from sample resume</button>
+  <button class="ghost" name="sample" value="1">Use the sample resume</button>
   {% endif %}
   <label for="skills">Your skills (separate with commas)</label>
   <textarea id="skills" name="skills" rows="6">{{ skills | join(', ') }}</textarea>

@@ -13,9 +13,26 @@ Skills
 Java, Spring Boot, Python, JavaScript, React, HTML, CSS, SQL, MySQL,
 REST API, Git, Docker, Machine Learning, Agile, Teamwork, Communication
 
+Experience
+Junior Developer Intern Jan 2026 - Present
+Sample Maple Software, London, ON
+- Build REST API features with Java and Spring Boot.
+- Work in an Agile team and review code with Git.
+IT Help Desk Assistant Sep 2024 - Aug 2025
+Test Valley Schools, London, ON
+- Gave technical support and customer service to staff.
+
 Projects
-Course Planner - a Spring Boot and React web app with a MySQL database.
-Photo Sorter - a Python machine learning project.
+Course Planner May 2025 - Aug 2025
+Class project
+- A Spring Boot and React web app with a MySQL database.
+Photo Sorter Jan 2025 - Apr 2025
+Class project
+- A Python machine learning project.
+
+Education
+Software Development Diploma Sep 2023 - Apr 2025
+Example College, London, ON
 """
 
 SAMPLE_TRACKED = [(1, "Interview"), (2, "Applied"), (5, "Saved"), (6, "Saved"), (7, "Rejected")]
