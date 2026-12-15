@@ -1,3 +1,4 @@
+{% from "_icons.html" import icon %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -7,24 +8,31 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 <script src="{{ url_for('static', filename='theme.js') }}"></script>
 </head>
-<body>
-<header><a class="brand" href="/">Job Match <small>Canada</small></a>
-<div class="tools">{% if g.user %}<span class="badge {{ g.user.plan }}">{{ 'Pro' if g.user.plan == 'pro' else 'Free' }}</span>{% endif %}
-<button type="button" id="theme" class="toggle" hidden></button></div></header>
-<nav>
+<body class="{{ 'shell' if g.user else 'plain' }}">
 {% if g.user %}
-  {% for ep, label in [('jobs','Jobs'),('timeline','Timeline'),('gap','Gap'),('tracker','Tracker'),('profile','Profile'),('account','Account')] %}
-  <a href="{{ url_for(ep) }}" {% if request.endpoint == ep %}class="on" aria-current="page"{% endif %}>{{ label }}</a>
+<aside class="side">
+  <a class="brandmark" href="{{ url_for('dashboard') }}" aria-label="Job Match Canada, home">JM</a>
+  <nav aria-label="Main">
+  {% for ep, label in [('dashboard','Dashboard'),('jobs','Jobs'),('tracker','Tracker'),('gap','Gap'),('timeline','Timeline'),('profile','Profile'),('account','Account')] %}
+    <a href="{{ url_for(ep) }}" {% if request.endpoint == ep %}class="on" aria-current="page"{% endif %}>{{ icon(ep) }}<span>{{ label }}</span></a>
   {% endfor %}
-{% else %}
-  <a href="{{ url_for('login') }}">Sign in</a><a href="{{ url_for('register') }}">Register</a><a href="{{ url_for('plans') }}">Plans</a>
-{% endif %}
-</nav>
+  </nav>
+  <div class="side-foot"><span class="badge {{ g.user.plan }}">{{ 'Pro' if g.user.plan == 'pro' else 'Free' }}</span>
+    <button type="button" id="theme" class="toggle" hidden></button></div>
+</aside>
+<div class="content">
 <main>
+{% else %}
+<header><a class="brand" href="/">Job Match <small>Canada</small></a>
+<div class="tools"><button type="button" id="theme" class="toggle" hidden></button></div></header>
+<nav class="topnav"><a href="{{ url_for('login') }}">Sign in</a><a href="{{ url_for('register') }}">Register</a><a href="{{ url_for('plans') }}">Plans</a></nav>
+<main>
+{% endif %}
 {% if config.DEMO_MODE %}<p class="flash"><b>Demo.</b> Jobs, companies and payments are fictional. Use a password you use nowhere else. Accounts are removed after about a day.</p>{% endif %}
 {% for m in get_flashed_messages() %}<p class="flash" role="status">{{ m }}</p>{% endfor %}
 {% block body %}{% endblock %}
 </main>
 <footer><a href="{{ url_for('plans') }}">Plans</a> · <a href="{{ url_for('privacy') }}">Data use</a></footer>
+{% if g.user %}</div>{% endif %}
 </body>
 </html>

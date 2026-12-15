@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{% from "_score.html" import score %}
+{% block title %}Daily report · Job Match{% endblock %}
+{% block body %}
+{% if not has_skills %}<p class="flash">Add your skills in <a href="{{ url_for('profile') }}">Profile</a> to see match scores. Without them every job is unscored.</p>{% endif %}
+<div class="page-head">
+  <div><h1>Daily report</h1><p class="muted">{{ now.strftime('%A, %B %d, %Y') }}</p></div>
+  <a class="btn ghost" href="{{ url_for('jobs') }}">See matched jobs</a>
+</div>
+
+<p class="summary card">
+  <b>Today:</b> {{ rep.new_today }} new job{{ '' if rep.new_today == 1 else 's' }} posted ({{ rep.new_matches_today }} at {{ pending_min }}%+),
+  {{ rep.applied_today }} application{{ '' if rep.applied_today == 1 else 's' }} sent,
+  {{ rep.updates_today }} tracker update{{ '' if rep.updates_today == 1 else 's' }}.
+  {% if rep.stale %}<a href="{{ url_for('tracker') }}">{{ rep.stale|length }} application{{ '' if rep.stale|length == 1 else 's' }} waiting {{ follow_days }}+ days</a> may need a follow-up.{% endif %}
+</p>
+
+<section class="kpis" aria-label="Totals">
+  <a class="kpi" href="{{ url_for('jobs', q='', place='', view='all') }}"><span class="kpi-label">New today</span><span class="kpi-num">{{ rep.new_today }}</span><span class="kpi-sub">{{ rep.new_matches_today }} good matches · {{ rep.total_jobs }} jobs in total</span></a>
+  <a class="kpi pend" href="{{ url_for('jobs', q='', place='', view='pending') }}"><span class="kpi-label">Pending</span><span class="kpi-num">{{ rep.pending|length }}</span><span class="kpi-sub">{{ pending_min }}%+ match, waiting for you</span></a>
+  <a class="kpi" href="{{ url_for('tracker') }}"><span class="kpi-label">Tracker</span><span class="kpi-num">{{ rep.tracked }}</span><span class="kpi-sub">{{ rep.status['Saved'] }} saved · {{ rep.applied }} applied</span></a>
+  <a class="kpi appl" href="{{ url_for('tracker') }}"><span class="kpi-label">Applied</span><span class="kpi-num">{{ rep.applied }}</span><span class="kpi-sub">{{ rep.applied_today }} today</span></a>
+  <a class="kpi" href="{{ url_for('tracker') }}"><span class="kpi-label">Interviews and offers</span><span class="kpi-num">{{ rep.interviews + rep.offers }}</span><span class="kpi-sub">{% if rep.interview_rate is none %}No applications yet{% else %}{{ rep.interview_rate }}% of applied{% endif %}</span></a>
+  <a class="kpi gapk" href="{{ url_for('jobs', q='', place='', view='gap') }}"><span class="kpi-label">Gap</span><span class="kpi-num">{{ rep.gap|length }}</span><span class="kpi-sub">under {{ pending_min }}%, skills to learn</span></a>
+</section>
+
+<div class="two">
+  <section class="card">
+    <h2>Last 7 days</h2>
+    <p class="legend"><span class="key posted"></span>Jobs posted <span class="key applied"></span>Applications sent</p>
+    <svg class="chart" viewBox="0 0 420 170" role="img" aria-label="Jobs posted and applications sent in the last seven days">
+      <line x1="0" y1="130" x2="420" y2="130" class="axis"/>
+      {% for d in rep.days %}
+      {% set x = loop.index0 * 60 + 8 %}
+      <rect x="{{ x }}" y="{{ 130 - d.posted_h }}" width="20" height="{{ d.posted_h }}" rx="3" class="bar posted"/>
+      <rect x="{{ x + 24 }}" y="{{ 130 - d.applied_h }}" width="20" height="{{ d.applied_h }}" rx="3" class="bar applied"/>
+      {% if d.posted %}<text x="{{ x + 10 }}" y="{{ 124 - d.posted_h }}" text-anchor="middle" class="val">{{ d.posted }}</text>{% endif %}
+      {% if d.applied %}<text x="{{ x + 34 }}" y="{{ 124 - d.applied_h }}" text-anchor="middle" class="val">{{ d.applied }}</text>{% endif %}
+      <text x="{{ x + 22 }}" y="152" text-anchor="middle" class="day {{ 'now' if d.today }}">{{ 'Today' if d.today else d.label }}</text>
+      {% endfor %}
+    </svg>
+  </section>
+  <section class="card">
+    <h2>Tracker by status</h2>
+    {% set top = [1] + rep.status.values()|list %}
+    {% set most = top|max %}
+    <ul class="bars">
+    {% for s in rep.statuses_order %}
+      {% set n = rep.status[s] %}
+      <li><span class="bar-name">{{ s }}</span>
+        <svg viewBox="0 0 100 8" preserveAspectRatio="none" class="hbar" aria-hidden="true"><rect width="100" height="8" rx="4" class="hbar-bg"/>{% if n %}<rect width="{{ (100 * n / most)|round(1) }}" height="8" rx="4" class="hbar-fill st-{{ s|lower|replace(' ', '-') }}"/>{% endif %}</svg>
+        <b>{{ n }}</b></li>
+    {% endfor %}
+    </ul>
+  </section>
+</div>
+
+<div class="two">
+  <section class="card">
+    <h2>Updates</h2>
+    {% if rep.feed %}
+    <ul class="feed">
+    {% for e in rep.feed %}
+      <li><span class="when {{ 'now' if e.when == 'Today' }}">{{ e.when }}</span>
+        <span><b>{{ e.text }}</b><br><span class="muted">{{ e.job.title }} · {{ e.job.company }}</span></span></li>
+    {% endfor %}
+    </ul>
+    {% else %}<p class="muted">Nothing yet. Save or apply to a job and it shows up here.</p>{% endif %}
+  </section>
+  <section class="card">
+    <h2>Top skill gaps</h2>
+    {% if rep.skills %}
+    <p class="muted">Most often missing in your {{ rep.skills_from }} best matches.</p>
+    <table>{% for name, n in rep.skills[:6] %}<tr><td>{{ name }}</td><td><meter min="0" max="{{ rep.skills_from }}" value="{{ n }}"></meter> {{ n }}</td></tr>{% endfor %}</table>
+    <p><a href="{{ url_for('gap') }}">Full gap report</a></p>
+    {% else %}<p class="muted">Add skills in <a href="{{ url_for('profile') }}">Profile</a> to see which ones to learn first.</p>{% endif %}
+  </section>
+</div>
+
+<section class="card">
+  <div class="page-head tight"><h2>Pending: best matches to decide on</h2><a href="{{ url_for('jobs', q='', place='', view='pending') }}">All {{ rep.pending|length }}</a></div>
+  {% for j, r in rep.pending[:5] %}
+  <div class="row">
+    {{ score(r) }}
+    <div class="row-main"><a href="{{ url_for('job', job_id=j.id) }}"><b>{{ j.title }}</b></a><br><span class="muted">{{ j.company }} · {{ j.location }} · {{ age_label(j.posted, now) }}</span></div>
+    <form method="post" action="{{ url_for('track', job_id=j.id) }}">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="next" value="/dashboard"><input type="hidden" name="status" value="Saved">
+      <button class="ghost">Save</button>
+    </form>
+  </div>
+  {% else %}<p class="muted">Nothing is waiting. New jobs at {{ pending_min }}% or more will appear here.</p>{% endfor %}
+</section>
+
+{% if rep.stale %}
+<section class="card">
+  <h2>May need a follow-up</h2>
+  <p class="muted">Applied {{ follow_days }}+ days ago and no change since.</p>
+  {% for t in rep.stale[:5] %}<p class="row"><span class="row-main"><b>{{ t.title }}</b><br><span class="muted">{{ t.company }} · applied {{ t.updated[:10] }}</span></span></p>{% endfor %}
+</section>
+{% endif %}
+
+<p class="muted defs"><b>Pending</b> = jobs at {{ pending_min }}% match or more that you have not saved or applied to. <b>Gap</b> = jobs below {{ pending_min }}%. <b>Tracker</b> = jobs you saved or applied to. <b>Applied</b> counts Applied, Interview, Offer, Rejected and No Response. {{ rep.unscored|length }} job{{ '' if rep.unscored|length == 1 else 's' }} list too few skills to score. Days follow the report clock (Toronto time unless APP_TZ says otherwise).</p>
+{% endblock %}

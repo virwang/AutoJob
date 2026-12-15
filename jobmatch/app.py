@@ -4,7 +4,7 @@ import os
 import re
 import secrets
 import time
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from functools import wraps
 
 from flask import (Flask, abort, flash, g, redirect, render_template, request, send_file, session, url_for)
@@ -14,7 +14,8 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from . import db as database
 from .db import db
-from .demo import PRO_PRICE, SAMPLE_RESUME, SAMPLE_TRACKED
+from . import jobmeta, report
+from .demo import DEMO_HISTORY, PRO_PRICE, SAMPLE_RESUME, SAMPLE_TRACKED
 from .matching import analyse, by_category, trend
 from .notice import notice_html
 from .resume import read_resume
@@ -72,7 +73,9 @@ def create_app(config=None):
         return session.setdefault("csrf", secrets.token_urlsafe(16))
 
     app.jinja_env.globals.update(csrf_token=csrf_token, statuses=STATUSES, pro_price=PRO_PRICE,
-                                 sample_resume=SAMPLE_RESUME)
+                                 sample_resume=SAMPLE_RESUME, card_facts=jobmeta.card_facts, age_label=jobmeta.age_label,
+                                 initials=jobmeta.initials, logo_class=jobmeta.logo_class, tier=jobmeta.tier,
+                                 donut=jobmeta.donut, today=report.today)
 
     @app.before_request
     def load_user():
@@ -116,7 +119,7 @@ def create_app(config=None):
 
     @app.get("/")
     def home():
-        return redirect(url_for("jobs" if g.user else "login"))
+        return redirect(url_for("dashboard" if g.user else "login"))
 
     def purge_demo_users():
         db().execute("DELETE FROM users WHERE created < datetime('now','-1 day')")
@@ -137,13 +140,23 @@ def create_app(config=None):
                             ",".join(sorted(find_skills(SAMPLE_RESUME)))))
         session.clear()
         session["uid"] = cur.lastrowid
+        now = datetime.now(timezone.utc)
         for n, status in SAMPLE_TRACKED:
             db().execute("""INSERT INTO tracked(user_id,uid,title,company,location,url,status)
                 SELECT ?,uid,title,company,location,url,? FROM jobs WHERE uid=?""",
                          (cur.lastrowid, status, f"demo:{n}"))
+            row = db().execute("SELECT * FROM tracked WHERE user_id=? AND uid=?", (cur.lastrowid, f"demo:{n}")).fetchone()
+            if not row:  # that job is not in the list (no demo jobs loaded)
+                continue
+            before = ""
+            for new, days_ago in DEMO_HISTORY.get(n, [(status, 0)]):  # a believable week of changes
+                at = (now - timedelta(days=days_ago, hours=days_ago and 2)).strftime("%Y-%m-%d %H:%M:%S")
+                database.log_activity(db(), cur.lastrowid, row, before, new, at)
+                db().execute("UPDATE tracked SET updated=? WHERE user_id=? AND uid=?", (at, cur.lastrowid, f"demo:{n}"))
+                before = new
         database.save_timeline(db(), cur.lastrowid, parse(SAMPLE_RESUME))
         db().commit()
-        return redirect(url_for("jobs"))
+        return redirect(url_for("dashboard"))
 
     @app.route("/register", methods=["GET", "POST"])
     def register():
@@ -182,7 +195,7 @@ def create_app(config=None):
                 if row and check_password_hash(row["password"], request.form.get("password", "")[:128]):
                     session.clear()
                     session["uid"] = row["id"]
-                    return redirect(url_for("jobs"))
+                    return redirect(url_for("dashboard"))
                 flash("Wrong email or password.")
         return render_template("auth.html", mode="login")
 
@@ -271,19 +284,45 @@ def create_app(config=None):
     def jobs():
         q = request.args.get("q", g.user["title"]).strip().lower()
         place = request.args.get("place", g.user["location"]).strip().lower()
+        view = request.args.get("view", "all")
+        view = view if view in ("all", "pending", "gap", "tracked") else "all"
+        mode = request.args.get("mode", "")
+        mode = mode if mode in ("remote", "hybrid", "on-site") else ""
         try:
             page = max(1, int(request.args.get("page", 1)))
+            min_score = min(100, max(0, int(request.args.get("min", 0))))
         except ValueError:
-            page = 1
+            page, min_score = 1, 0
         words = q.split()
-        rows = [(j, r) for j, r in all_results()
+        results = all_results()
+        saved = {t["uid"]: t["status"] for t in db().execute("SELECT * FROM tracked WHERE user_id=?", (g.user["id"],))}
+        rep = report.build(results, my_tracked(), my_activity())  # the counts on the tabs and in the side panel
+        rows = [(j, r) for j, r in results
                 if all(w in f"{j['title']} {j['company']}".lower() for w in words)
                 and place in j["location"].lower()]
+        if view == "pending":
+            rows = [x for x in rows if x[0]["uid"] not in saved and (x[1]["score"] or 0) >= report.PENDING_MIN]
+        elif view == "gap":
+            rows = [x for x in rows if x[0]["uid"] not in saved and x[1]["score"] is not None
+                    and x[1]["score"] < report.PENDING_MIN]
+        elif view == "tracked":
+            rows = [x for x in rows if x[0]["uid"] in saved]
+        if mode:
+            rows = [x for x in rows if jobmeta.card_facts(x[0])["mode"].lower() == mode]
+        if min_score:
+            rows = [x for x in rows if x[1]["score"] is not None and x[1]["score"] >= min_score]
         rows.sort(key=lambda x: (x[1]["score"] is not None, x[1]["score"] or 0, x[0]["posted"]), reverse=True)
-        saved = {t["uid"]: t["status"] for t in db().execute("SELECT * FROM tracked WHERE user_id=?", (g.user["id"],))}
         return render_template("jobs.html", rows=rows[(page - 1) * PAGE_SIZE:page * PAGE_SIZE], total=len(rows),
                                page=page, more=len(rows) > page * PAGE_SIZE, q=q, place=place, saved=saved,
-                               has_skills=bool(my_skills()))
+                               has_skills=bool(my_skills()), view=view, mode=mode, min_score=min_score, rep=rep,
+                               now=report.today(), here=request.full_path.rstrip("?"), pending_min=report.PENDING_MIN)
+
+    @app.get("/dashboard")
+    @login_required
+    def dashboard():
+        rep = report.build(all_results(), my_tracked(), my_activity())
+        return render_template("dashboard.html", rep=rep, has_skills=bool(my_skills()), now=rep["date"],
+                               follow_days=report.STALE_DAYS, pending_min=report.PENDING_MIN)
 
     @app.get("/jobs/<int:job_id>")
     @login_required
@@ -302,18 +341,25 @@ def create_app(config=None):
         saved = set_status(row, request.form.get("status", ""))
         if saved and app.config["DEMO_MODE"] and request.form.get("demo_apply"):
             flash("Demo application recorded as Applied. Nothing was sent to anyone.")
-        return redirect(url_for("job", job_id=job_id))
+        back = request.form.get("next", "")
+        # only come back to a page of this site
+        return redirect(back if back.startswith("/") and not back.startswith("//") and "\\" not in back
+                        else url_for("job", job_id=job_id))
 
     def set_status(row, status):
         key = (g.user["id"], row["uid"])
-        exists = db().execute("SELECT 1 FROM tracked WHERE user_id=? AND uid=?", key).fetchone()
+        exists = db().execute("SELECT status FROM tracked WHERE user_id=? AND uid=?", key).fetchone()
         if not status:
             db().execute("DELETE FROM tracked WHERE user_id=? AND uid=?", key)
+            if exists:
+                database.log_activity(db(), g.user["id"], row, exists["status"], "")
         elif status not in STATUSES:
             abort(400)
         elif exists:
             db().execute("UPDATE tracked SET status=?, updated=CURRENT_TIMESTAMP WHERE user_id=? AND uid=?",
                          (status, *key))
+            if exists["status"] != status:
+                database.log_activity(db(), g.user["id"], row, exists["status"], status)
         else:
             count = db().execute("SELECT COUNT(*) FROM tracked WHERE user_id=?", (g.user["id"],)).fetchone()[0]
             if not is_pro() and count >= FREE_TRACK_LIMIT:
@@ -321,11 +367,15 @@ def create_app(config=None):
                 return False
             db().execute("INSERT INTO tracked(user_id,uid,title,company,location,url,status) VALUES(?,?,?,?,?,?,?)",
                          (*key, row["title"], row["company"], row["location"], row["url"], status))
+            database.log_activity(db(), g.user["id"], row, "", status)
         db().commit()
         return True
 
     def my_tracked():
         return db().execute("SELECT * FROM tracked WHERE user_id=? ORDER BY updated DESC", (g.user["id"],)).fetchall()
+
+    def my_activity():
+        return db().execute("SELECT * FROM activity WHERE user_id=? ORDER BY at DESC", (g.user["id"],)).fetchall()
 
     @app.route("/tracker", methods=["GET", "POST"])
     @login_required

@@ -5,3 +5,12 @@
 {% macro adzuna(job) %}
 {% if job.source == 'adzuna' %}<a class="adzuna" href="https://www.adzuna.ca" rel="noopener" target="_blank">Jobs by Adzuna</a>{% endif %}
 {% endmacro %}
+{# The round match gauge. The arc is drawn with a dash length, so no inline style is needed. #}
+{% macro gauge(score) %}
+{% set arc, full = donut(score) %}
+<svg class="gauge" viewBox="0 0 100 100" role="img" aria-label="{{ (score ~ ' percent match') if score is not none else 'Not scored' }}">
+  <circle cx="50" cy="50" r="45" fill="none" stroke-width="5" class="gauge-bg"/>
+  {% if score is not none %}<circle cx="50" cy="50" r="45" fill="none" stroke-width="5" stroke-linecap="round" class="gauge-arc" stroke-dasharray="{{ arc }} {{ full }}" transform="rotate(-90 50 50)"/>{% endif %}
+  <text x="50" y="{{ 58 if score is not none else 57 }}" text-anchor="middle" class="gauge-num">{% if score is none %}n/a{% else %}{{ score }}<tspan class="gauge-pct">%</tspan>{% endif %}</text>
+</svg>
+{% endmacro %}

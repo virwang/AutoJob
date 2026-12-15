@@ -14,3 +14,9 @@ All companies, people, jobs and prices are fictional.
 The data use notice shown at registration is [docs/data_use.md](docs/data_use.md).
 
 Deploy to Azure: [docs/azure_demo.md](docs/azure_demo.md). Test: `python -m pytest`.
+
+## Jobs list and daily report
+- **Jobs** shows each match as a card with a match gauge. Tabs: All, Pending, Gap, Tracker. Filters: title, place, work mode, minimum match.
+- **Dashboard** is the daily report: new jobs today, pending, tracker, applied, interviews, gap, a 7 day chart, status bars, an updates feed and top skill gaps.
+- Pending = untracked jobs at 60% match or more. Gap = untracked jobs below 60%. Applied counts Applied, Interview, Offer, Rejected and No Response.
+- Every status change is written to the `activity` table, which feeds the report. Days use Toronto time; set `APP_TZ` to change.

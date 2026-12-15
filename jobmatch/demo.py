@@ -36,6 +36,9 @@ Example College, London, ON
 """
 
 SAMPLE_TRACKED = [(1, "Interview"), (2, "Applied"), (5, "Saved"), (6, "Saved"), (7, "Rejected")]
+# (status, days ago) in order, so the demo dashboard has a week of history. The last one must match SAMPLE_TRACKED.
+DEMO_HISTORY = {1: [("Saved", 5), ("Applied", 4), ("Interview", 1)], 2: [("Saved", 2), ("Applied", 0)],
+                5: [("Saved", 0)], 6: [("Saved", 1)], 7: [("Saved", 6), ("Applied", 5), ("Rejected", 0)]}
 
 MORE_JOBS = [
     ("Java Developer", "Fictional Cedar Systems", "Toronto, ON", 0, "$68,000-$80,000",

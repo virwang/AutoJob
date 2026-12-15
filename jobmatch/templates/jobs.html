@@ -1,29 +1,117 @@
 {% extends "base.html" %}
-{% from "_score.html" import score, adzuna %}
+{% from "_score.html" import adzuna, gauge %}
+{% from "_icons.html" import icon %}
+{% block title %}Jobs · Job Match{% endblock %}
 {% block body %}
 {% if not has_skills %}<p class="flash">Add your skills in <a href="{{ url_for('profile') }}">Profile</a> to see match scores.</p>{% endif %}
-<form class="filters" method="get">
-  <input name="q" value="{{ q }}" placeholder="Job title or company" aria-label="Job title or company">
-  <input name="place" value="{{ place }}" placeholder="Location" aria-label="Location">
-  <button>Search</button>
-</form>
-<p class="muted">{{ total }} job{{ '' if total == 1 else 's' }}, best match first.</p>
-<div class="grid">
-{% for j, r in rows %}
-  <article class="card">
-    {{ score(r) }}
-    <h2><a href="{{ url_for('job', job_id=j.id) }}">{{ j.title }}</a></h2>
-    <p class="muted">{{ j.company }} · {{ j.location }} · {{ j.posted }}{% if j.uid in saved %} · <b>{{ saved[j.uid] }}</b>{% endif %}</p>
-    {% set missing = r.missing_required + r.missing_nice %}
-    {% if missing %}<p>Missing: {% for s in missing[:4] %}<span class="chip miss">{{ s }}</span>{% endfor %}{% if missing|length > 4 %} +{{ missing|length - 4 }}{% endif %}</p>{% endif %}
-    {{ adzuna(j) }}
+<div class="jobs-layout">
+<section class="jobs-main">
+  <h1>Jobs</h1>
+  <nav class="tabs" aria-label="Show">
+    {% for key, label, n in [('all','All matches',rep.total_jobs),('pending','Pending',rep.pending|length),('gap','Gap',rep.gap|length),('tracked','Tracker',rep.tracked)] %}
+    <a href="{{ url_for('jobs', q=q, place=place, view=key, mode=mode, min=min_score) }}" {% if view == key %}class="on" aria-current="page"{% endif %}>{{ label }} <span class="count">{{ n }}</span></a>
+    {% endfor %}
+  </nav>
+  <form class="filters" method="get">
+    <input type="hidden" name="view" value="{{ view }}">
+    <input name="q" value="{{ q }}" placeholder="Search by title or company" aria-label="Job title or company">
+    <input name="place" value="{{ place }}" placeholder="Location" aria-label="Location">
+    <select name="mode" aria-label="Work mode">
+      <option value="">Any work mode</option>
+      {% for m, label in [('remote','Remote'),('hybrid','Hybrid'),('on-site','On-site')] %}<option value="{{ m }}" {{ 'selected' if mode == m }}>{{ label }}</option>{% endfor %}
+    </select>
+    <select name="min" aria-label="Minimum match">
+      <option value="0">Any match</option>
+      {% for n in (40, 60, 80) %}<option value="{{ n }}" {{ 'selected' if min_score == n }}>{{ n }}%+ match</option>{% endfor %}
+    </select>
+    <button>Search</button>
+    <a class="btn ghost clear" href="{{ url_for('jobs', q='', place='', view=view) }}">Clear</a>
+  </form>
+  <p class="muted">{{ total }} job{{ '' if total == 1 else 's' }}, best match first.</p>
+
+  {% for j, r in rows %}
+  {% set f = card_facts(j) %}
+  {% set status = saved.get(j.uid) %}
+  {% set applied = status in ('Applied', 'Interview', 'Offer', 'Rejected', 'No Response') %}
+  {% set label, cls = tier(r.score) %}
+  {% set missing = r.missing_required + r.missing_nice %}
+  <article class="job">
+    <div class="job-body">
+      <div class="job-head">
+        <span class="logo {{ logo_class(j.company) }}" aria-hidden="true">{{ initials(j.company) }}</span>
+        <div class="job-title">
+          <p class="tags">
+            {% set age = age_label(j.posted, now) %}{% if age %}<span class="tag new">{{ age }}</span>{% endif %}
+            {% if status and not applied %}<span class="tag st">{{ status }}</span>{% endif %}
+            {% for fl in r.flags %}<span class="tag warn">{{ fl }}</span>{% endfor %}
+          </p>
+          <h2><a href="{{ url_for('job', job_id=j.id) }}">{{ j.title }}</a></h2>
+          <p class="co"><b>{{ j.company }}</b>{% if j.source and j.source != 'demo' %} <span class="muted">· via {{ j.source|capitalize }}</span>{% endif %}</p>
+        </div>
+      </div>
+      <ul class="facts">
+        {% if j.location %}<li>{{ icon('pin') }}{{ j.location }}</li>{% endif %}
+        {% if f.type or f.mode %}<li>{{ icon('clock') }}{{ [f.type, f.mode]|select|join(' · ') }}</li>{% endif %}
+        {% if f.pay %}<li>{{ icon('dollar') }}{{ f.pay }}</li>{% endif %}
+        {% if f.level %}<li>{{ icon('level') }}{{ f.level }}</li>{% endif %}
+      </ul>
+      {% if missing %}<p class="gaps">Missing: {% for s in missing[:4] %}<span class="chip miss">{{ s }}</span>{% endfor %}{% if missing|length > 4 %} <span class="muted">+{{ missing|length - 4 }}</span>{% endif %}</p>{% endif %}
+      <div class="actions">
+        {% if not applied %}
+        <form method="post" action="{{ url_for('track', job_id=j.id) }}">
+          <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ here }}">
+          <input type="hidden" name="status" value="{{ '' if status == 'Saved' else 'Saved' }}">
+          <button class="icon-btn {{ 'on' if status == 'Saved' }}" title="{{ 'Remove from tracker' if status == 'Saved' else 'Save to tracker' }}" aria-label="{{ 'Remove from tracker' if status == 'Saved' else 'Save to tracker' }}">{{ icon('heart') }}</button>
+        </form>
+        {% endif %}
+        <a class="btn ghost" href="{{ url_for('job', job_id=j.id) }}">Details</a>
+        {% if applied %}<span class="done">{{ icon('check') }}{{ status }}</span>
+        {% elif config.DEMO_MODE %}
+        <form method="post" action="{{ url_for('track', job_id=j.id) }}">
+          <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ here }}"><input type="hidden" name="status" value="Applied">
+          <button class="go" name="demo_apply" value="1">Apply (demo)</button>
+        </form>
+        {% else %}
+        {% if j.url.startswith(('https://', 'http://')) %}<a class="btn go" href="{{ j.url }}" target="_blank" rel="noopener noreferrer">Apply</a>{% endif %}
+        <form method="post" action="{{ url_for('track', job_id=j.id) }}">
+          <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ here }}"><input type="hidden" name="status" value="Applied">
+          <button class="ghost">Mark applied</button>
+        </form>
+        {% endif %}
+        {{ adzuna(j) }}
+      </div>
+    </div>
+    <div class="match {{ cls }}">
+      {{ gauge(r.score) }}
+      <p class="match-label">{{ label }}</p>
+      <p class="match-skills">{% if r.score is none %}Too few skills listed{% else %}{{ r.matched|length }} of {{ r.matched|length + missing|length }} skills{% endif %}</p>
+    </div>
   </article>
-{% else %}
-  <p class="card">No jobs found. Try fewer words or clear the location.</p>
-{% endfor %}
+  {% else %}
+  <p class="card">No jobs found. Try fewer words, clear the location, or <a href="{{ url_for('jobs', q='', place='', view='all') }}">show everything</a>.</p>
+  {% endfor %}
+  <p class="pager">
+    {% if page > 1 %}<a class="btn ghost" href="{{ url_for('jobs', q=q, place=place, view=view, mode=mode, min=min_score, page=page-1) }}">Previous</a>{% endif %}
+    {% if more %}<a class="btn ghost" href="{{ url_for('jobs', q=q, place=place, view=view, mode=mode, min=min_score, page=page+1) }}">Next</a>{% endif %}
+  </p>
+</section>
+
+<aside class="rail" aria-label="Today at a glance">
+  <section class="card">
+    <h2>Today</h2>
+    <p class="muted">{{ now.strftime('%A, %B %d') }}</p>
+    <dl class="mini">
+      <div><dt>New jobs</dt><dd>{{ rep.new_today }}</dd></div>
+      <div><dt>Pending</dt><dd>{{ rep.pending|length }}</dd></div>
+      <div><dt>Applied today</dt><dd>{{ rep.applied_today }}</dd></div>
+      <div><dt>Updates</dt><dd>{{ rep.updates_today }}</dd></div>
+    </dl>
+    <a class="btn ghost wide" href="{{ url_for('dashboard') }}">Open daily report</a>
+  </section>
+  <section class="card">
+    <h2>How scores read</h2>
+    <p class="muted"><b>80%+</b> strong · <b>60%+</b> good · <b>40%+</b> fair. <b>Pending</b> is a match of {{ pending_min }}% or more you have not saved or applied to. <b>Gap</b> is below that.</p>
+  </section>
+</aside>
 </div>
-<p class="pager">
-  {% if page > 1 %}<a class="btn ghost" href="{{ url_for('jobs', q=q, place=place, page=page-1) }}">Previous</a>{% endif %}
-  {% if more %}<a class="btn ghost" href="{{ url_for('jobs', q=q, place=place, page=page+1) }}">Next</a>{% endif %}
-</p>
 {% endblock %}

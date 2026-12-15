@@ -229,3 +229,68 @@ def test_register_needs_notice_and_guest_upload_needs_consent(tmp_path, monkeypa
     assert "Java Developer" not in c.get("/timeline").get_data(as_text=True)
     upload(c, agree="on")
     assert "Java Developer" in c.get("/timeline").get_data(as_text=True)
+
+
+def demo_client(tmp_path, monkeypatch):
+    monkeypatch.setenv("DEMO_MODE", "1")
+    app = create_app({"DB_PATH": str(tmp_path / "r.db"), "SECRET_KEY": "test"})
+    save_jobs(connect(app.config["DB_PATH"]), demo_jobs(), 14)
+    c = app.test_client()
+    c.post("/demo-login", data=dict(csrf=token(c, "/login")))
+    return app, c
+
+
+def test_dashboard_counts_add_up(tmp_path, monkeypatch):
+    from jobmatch.report import APPLIED, build, local_day, today
+    app, c = demo_client(tmp_path, monkeypatch)
+    page = c.get("/dashboard").get_data(as_text=True)
+    assert "Daily report" in page and "Pending" in page and "Tracker by status" in page
+    con = connect(app.config["DB_PATH"])
+    uid = con.execute("SELECT id FROM users").fetchone()[0]
+    tracked = con.execute("SELECT * FROM tracked WHERE user_id=?", (uid,)).fetchall()
+    skills = con.execute("SELECT skills FROM users WHERE id=?", (uid,)).fetchone()[0].split(",")
+    results = [(j, analyse(j, skills)) for j in con.execute("SELECT * FROM jobs")]
+    rep = build(results, tracked, con.execute("SELECT * FROM activity WHERE user_id=?", (uid,)).fetchall())
+    # every job is in exactly one of: tracker, pending, gap, unscored
+    assert rep["tracked"] + len(rep["pending"]) + len(rep["gap"]) + len(rep["unscored"]) == len(results)
+    assert rep["applied"] == sum(1 for t in tracked if t["status"] in APPLIED) == 3
+    assert rep["interviews"] == 1 and rep["applied_today"] == 1 and rep["updates_today"] == 3  # job 2 applied, job 5 saved, job 7 rejected today
+    assert all(a["new_status"] for a in con.execute("SELECT * FROM activity WHERE user_id=?", (uid,)))
+
+
+def test_status_change_is_logged_and_shows_in_report(tmp_path, monkeypatch):
+    app, c = demo_client(tmp_path, monkeypatch)
+    c.post("/jobs/3/track", data=dict(csrf=token(c, "/profile"), status="Saved", next="/dashboard"))
+    r = c.post("/jobs/3/track", data=dict(csrf=token(c, "/profile"), status="Applied", next="/dashboard"))
+    assert r.headers["Location"] == "/dashboard"
+    rows = connect(app.config["DB_PATH"]).execute(
+        "SELECT old_status,new_status FROM activity WHERE uid='demo:3' ORDER BY id").fetchall()
+    assert [tuple(x) for x in rows] == [("", "Saved"), ("Saved", "Applied")]
+    assert "Saved → Applied" in c.get("/dashboard").get_data(as_text=True)
+
+
+def test_track_never_redirects_off_site(tmp_path, monkeypatch):
+    app, c = demo_client(tmp_path, monkeypatch)
+    for bad in ("https://evil.example", "//evil.example", "/\\evil.example"):
+        r = c.post("/jobs/3/track", data=dict(csrf=token(c, "/profile"), status="Saved", next=bad))
+        assert r.headers["Location"] == "/jobs/3"
+
+
+def test_jobs_page_views_and_filters(tmp_path, monkeypatch):
+    app, c = demo_client(tmp_path, monkeypatch)
+    page = c.get("/jobs?q=&place=").get_data(as_text=True)
+    assert "STRONG MATCH" in page and "gauge" in page and "Pending" in page
+    pending = c.get("/jobs?q=&place=&view=pending").get_data(as_text=True)
+    gap = c.get("/jobs?q=&place=&view=gap").get_data(as_text=True)
+    assert "Marketing Coordinator" in gap and "Marketing Coordinator" not in pending
+    assert "Interview" in c.get("/jobs?q=&place=&view=tracked").get_data(as_text=True)
+    assert "Make-Believe Harbour" in c.get("/jobs?q=&place=&mode=remote").get_data(as_text=True)
+    assert c.get("/jobs?q=&place=&min=abc").status_code == 200
+
+
+def test_pages_use_no_inline_style_or_script(tmp_path, monkeypatch):
+    """The site's security header blocks inline style and script, so none may be written."""
+    app, c = demo_client(tmp_path, monkeypatch)
+    for path in ("/dashboard", "/jobs?q=&place=", "/tracker", "/gap"):
+        html = c.get(path).get_data(as_text=True)
+        assert " style=" not in html and "<style" not in html and "<script>" not in html, path

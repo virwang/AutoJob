@@ -14,6 +14,9 @@ CREATE TABLE IF NOT EXISTS tracked(user_id INTEGER REFERENCES users(id) ON DELET
   PRIMARY KEY(user_id, uid));
 CREATE TABLE IF NOT EXISTS timeline(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   kind TEXT, title TEXT, org TEXT, start TEXT, "end" TEXT, details TEXT);
+CREATE TABLE IF NOT EXISTS activity(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  uid TEXT, title TEXT, company TEXT, old_status TEXT, new_status TEXT, at TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE INDEX IF NOT EXISTS activity_user ON activity(user_id, at);
 """
 
 
@@ -37,6 +40,11 @@ def init_app(app):
     if "consent" not in [c["name"] for c in con.execute("PRAGMA table_info(users)")]:
         con.execute("ALTER TABLE users ADD COLUMN consent TEXT")
         con.commit()
+    # tracked jobs saved before the activity log existed get one starting entry, so the daily report has a past
+    con.execute("""INSERT INTO activity(user_id,uid,title,company,old_status,new_status,at)
+        SELECT user_id,uid,title,company,'',status,updated FROM tracked t
+        WHERE NOT EXISTS (SELECT 1 FROM activity a WHERE a.user_id=t.user_id AND a.uid=t.uid)""")
+    con.commit()
     con.close()
 
     @app.teardown_appcontext
@@ -60,3 +68,10 @@ def save_jobs(con, jobs, days):
     # drop old posts, and posts no source has returned for 3 days (probably closed)
     con.execute("DELETE FROM jobs WHERE posted < date('now', ?) OR seen < datetime('now','-3 days')", (f"-{days} days",))
     con.commit()
+
+
+def log_activity(con, user_id, row, old_status, new_status, at=None):
+    """One line per status change. This feeds the daily report."""
+    con.execute("INSERT INTO activity(user_id,uid,title,company,old_status,new_status,at) "
+                "VALUES(?,?,?,?,?,?,coalesce(?, CURRENT_TIMESTAMP))",
+                (user_id, row["uid"], row["title"], row["company"], old_status or "", new_status or "", at))
