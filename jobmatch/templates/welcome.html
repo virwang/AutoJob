@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="simple">
+<h1>Check your details</h1>
+<p class="muted">We read these from your resume. Fix anything that is wrong.</p>
+<form method="post" action="{{ url_for('profile') }}" class="card">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="next" value="jobs">
+  <label for="title">Job title you want</label>
+  <input id="title" name="title" value="{{ g.user.title }}" placeholder="e.g. developer">
+  <label for="location">Location</label>
+  <input id="location" name="location" value="{{ g.user.location }}" placeholder="e.g. London">
+  <label for="skills">Skills (separate with commas)</label>
+  <textarea id="skills" name="skills" rows="5">{{ skills | join(', ') }}</textarea>
+  <button>Save and see my matches</button>
+</form>
+</div>
+{% endblock %}

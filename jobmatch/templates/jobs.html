@@ -4,7 +4,7 @@
 {% block title %}Jobs · Job Match{% endblock %}
 {% block body %}
 {% if not has_skills %}<p class="flash">Add your skills in <a href="{{ url_for('profile') }}">Profile</a> to see match scores.</p>{% endif %}
-<div class="jobs-layout">
+<div class="jobs-layout solo">
 <section class="jobs-main">
   <h1>Jobs</h1>
   <nav class="tabs" aria-label="Show">
@@ -16,6 +16,7 @@
     <input type="hidden" name="view" value="{{ view }}">
     <input name="q" value="{{ q }}" placeholder="Search by title or company" aria-label="Job title or company">
     <input name="place" value="{{ place }}" placeholder="Location" aria-label="Location">
+    <details class="more" {{ 'open' if mode or min_score }}><summary>More filters</summary>
     <select name="mode" aria-label="Work mode">
       <option value="">Any work mode</option>
       {% for m, label in [('remote','Remote'),('hybrid','Hybrid'),('on-site','On-site')] %}<option value="{{ m }}" {{ 'selected' if mode == m }}>{{ label }}</option>{% endfor %}
@@ -24,6 +25,7 @@
       <option value="0">Any match</option>
       {% for n in (40, 60, 80) %}<option value="{{ n }}" {{ 'selected' if min_score == n }}>{{ n }}%+ match</option>{% endfor %}
     </select>
+    </details>
     <button>Search</button>
     <a class="btn ghost clear" href="{{ url_for('jobs', q='', place='', view=view) }}">Clear</a>
   </form>
@@ -96,22 +98,5 @@
   </p>
 </section>
 
-<aside class="rail" aria-label="Today at a glance">
-  <section class="card">
-    <h2>Today</h2>
-    <p class="muted">{{ now.strftime('%A, %B %d') }}</p>
-    <dl class="mini">
-      <div><dt>New jobs</dt><dd>{{ rep.new_today }}</dd></div>
-      <div><dt>Pending</dt><dd>{{ rep.pending|length }}</dd></div>
-      <div><dt>Applied today</dt><dd>{{ rep.applied_today }}</dd></div>
-      <div><dt>Updates</dt><dd>{{ rep.updates_today }}</dd></div>
-    </dl>
-    <a class="btn ghost wide" href="{{ url_for('dashboard') }}">Open daily report</a>
-  </section>
-  <section class="card">
-    <h2>How scores read</h2>
-    <p class="muted"><b>80%+</b> strong · <b>60%+</b> good · <b>40%+</b> fair. <b>Pending</b> is a match of {{ pending_min }}% or more you have not saved or applied to. <b>Gap</b> is below that.</p>
-  </section>
-</aside>
 </div>
 {% endblock %}

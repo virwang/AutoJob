@@ -1,5 +1,0 @@
-<ol class="steps">
-  {% for ep, text in [('profile','1. Upload resume'),('timeline','2. Check timeline'),('jobs','3. See matches')] %}
-  <li><a href="{{ url_for(ep) }}" {% if request.endpoint == ep %}class="on" aria-current="step"{% endif %}>{{ text }}</a></li>
-  {% endfor %}
-</ol>

@@ -21,7 +21,7 @@ from .notice import notice_html
 from .resume import read_resume
 from .skills import find_skills, normalize
 from .sources import DEFAULT_QUERIES, fetch_all
-from .timeline import build_view, parse, skill_summary, valid_date
+from .timeline import build_view, parse, valid_date
 
 FREE_TRACK_LIMIT = 20
 STATUSES = ["Saved", "Applied", "Interview", "Offer", "Rejected", "No Response", "Withdrawn"]
@@ -222,6 +222,7 @@ def create_app(config=None):
             skills = normalize(request.form.get("skills", ""))
             upload = request.files.get("resume")
             text = None
+            first = not db().execute("SELECT 1 FROM timeline WHERE user_id=?", (g.user["id"],)).fetchone()
             if request.form.get("sample") and app.config["DEMO_MODE"]:
                 text = SAMPLE_RESUME
             elif upload and upload.filename and app.config["ALLOW_UPLOAD"]:
@@ -249,21 +250,23 @@ def create_app(config=None):
                 if entries:
                     db().execute("DELETE FROM timeline WHERE user_id=?", (g.user["id"],))
                     database.save_timeline(db(), g.user["id"], entries)
-                flash(f"Found {len(skills)} skills and {len(entries)} timeline entries. Please check them."
+                flash(f"Found {len(skills)} skills and {len(entries)} experience entries. Please check them."
                       if entries else f"Found {len(skills)} skills, but no dated entries. You can add entries by hand.")
             db().execute("UPDATE users SET skills=?, title=?, location=? WHERE id=?",
                          (",".join(skills), request.form.get("title", "").strip()[:80],
                           request.form.get("location", "").strip()[:80], g.user["id"]))
             db().commit()
-            return redirect(url_for("timeline" if text is not None else "profile"))
-        return render_template("profile.html", skills=my_skills())
-
-    @app.get("/timeline")
-    @login_required
-    def timeline():
+            if text is not None and first:
+                return redirect(url_for("welcome"))  # first upload: check the basics, away from the history
+            return redirect(url_for("jobs" if request.form.get("next") == "jobs" else "profile"))
         rows = db().execute("SELECT * FROM timeline WHERE user_id=?", (g.user["id"],)).fetchall()
         items = build_view([dict(r) for r in rows], date.today())
-        return render_template("timeline.html", items=items, groups=skill_summary(my_skills(), items), kinds=KINDS)
+        return render_template("profile.html", skills=my_skills(), items=items, kinds=KINDS)
+
+    @app.get("/welcome")
+    @login_required
+    def welcome():
+        return render_template("welcome.html", skills=my_skills())
 
     @app.post("/timeline/entry")
     @login_required
@@ -281,7 +284,7 @@ def create_app(config=None):
                      end=valid_date(f.get("end"), allow_present=True), details=f.get("details", "").strip()[:3000])
             if not e["title"] or not e["start"]:
                 flash("A title and a start date are needed.")
-                return redirect(url_for("timeline"))
+                return redirect(url_for("profile", _anchor="history"))
             if entry_id:
                 db().execute('UPDATE timeline SET kind=?,title=?,org=?,start=?,"end"=?,details=? WHERE id=?',
                              (e["kind"], e["title"], e["org"], e["start"], e["end"], e["details"], entry_id))
@@ -292,7 +295,7 @@ def create_app(config=None):
             db().execute("UPDATE users SET skills=? WHERE id=?",
                          (",".join(my_skills() + sorted(extra)), g.user["id"]))
         db().commit()
-        return redirect(url_for("timeline"))
+        return redirect(url_for("profile", _anchor="history"))
 
     @app.get("/jobs")
     @login_required

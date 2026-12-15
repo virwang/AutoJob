@@ -13,7 +13,7 @@
 <aside class="side">
   <a class="brandmark" href="{{ url_for('dashboard') }}" aria-label="Job Match Canada, home">JM</a>
   <nav aria-label="Main">
-  {% for ep, label in [('dashboard','Dashboard'),('jobs','Jobs'),('tracker','Tracker'),('gap','Gap'),('timeline','Timeline'),('profile','Profile'),('account','Account')] %}
+  {% for ep, label in [('dashboard','Dashboard'),('jobs','Jobs'),('tracker','Tracker'),('gap','Gap'),('profile','Profile'),('account','Account')] %}
     <a href="{{ url_for(ep) }}" {% if request.endpoint == ep %}class="on" aria-current="page"{% endif %}>{{ icon(ep) }}<span>{{ label }}</span></a>
   {% endfor %}
   </nav>
@@ -33,7 +33,7 @@
 <nav class="topnav"><a href="{{ url_for('login') }}">Sign in</a><a href="{{ url_for('register') }}">Register</a><a href="{{ url_for('plans') }}">Plans</a></nav>
 <main>
 {% endif %}
-{% if config.DEMO_MODE %}<p class="flash"><b>Demo.</b> Jobs, companies and payments are fictional. Use a password you use nowhere else. Accounts are removed after about a day.</p>{% endif %}
+{% if config.DEMO_MODE %}<p class="flash"><b>Demo:</b> all data is fictional and removed after about a day. Don't reuse a password.</p>{% endif %}
 {% for m in get_flashed_messages() %}<p class="flash" role="status">{{ m }}</p>{% endfor %}
 {% block body %}{% endblock %}
 </main>

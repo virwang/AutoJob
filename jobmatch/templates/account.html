@@ -5,7 +5,7 @@
   <form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="ghost">Sign out</button></form>
 </section>
 <form method="post" class="card narrow"><h2>Delete account</h2>
-  <p class="muted">This removes your profile, timeline and tracker for good.</p>
+  <p class="muted">This removes your profile, experience and tracker for good.</p>
   <input type="hidden" name="csrf" value="{{ csrf_token() }}">
   {% if not (config.DEMO_MODE and g.user.email.startswith('guest-')) %}
   <label for="password">Your password</label><input id="password" name="password" type="password" required autocomplete="current-password">

@@ -203,9 +203,9 @@ def upload(c, **extra):
 
 def test_upload_builds_private_timeline(app):
     a, b = signup(app), signup(app, "b@example.com")
-    assert upload(a).headers["Location"] == "/timeline"
-    page = a.get("/timeline").get_data(as_text=True)
-    assert "Java Developer" in page and "Jul 2020 – Mar 2024" in page and "since 2020" in page
+    assert upload(a).headers["Location"] == "/welcome"
+    page = a.get("/profile").get_data(as_text=True)
+    assert "Java Developer" in page and "Jul 2020 – Mar 2024" in page
     con = connect(app.config["DB_PATH"])
     stored = " ".join(str(v) for r in con.execute("SELECT * FROM timeline") for v in r)
     assert "sam@example.com" not in stored and "555-0100" not in stored
@@ -226,9 +226,9 @@ def test_register_needs_notice_and_guest_upload_needs_consent(tmp_path, monkeypa
     assert connect(app.config["DB_PATH"]).execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0
     c.post("/demo-login", data=dict(csrf=token(c, "/login")))
     upload(c)
-    assert "Java Developer" not in c.get("/timeline").get_data(as_text=True)
+    assert "Java Developer" not in c.get("/profile").get_data(as_text=True)
     upload(c, agree="on")
-    assert "Java Developer" in c.get("/timeline").get_data(as_text=True)
+    assert "Java Developer" in c.get("/profile").get_data(as_text=True)
 
 
 def demo_client(tmp_path, monkeypatch):
