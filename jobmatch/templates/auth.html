@@ -17,6 +17,7 @@
     {% if mode == 'register' %}minlength="10" autocomplete="new-password"{% else %}autocomplete="current-password"{% endif %}>
   {% if mode == 'register' %}
   <p class="muted">At least 10 characters.</p>
+  {% if config.INVITE_CODE %}<label for="invite">Invite code</label><input id="invite" name="invite" type="password" autocomplete="off" required>{% endif %}
   <label>Data use notice</label>
   <div id="notice" class="notice" tabindex="0">{{ notice }}</div>
   <p id="hint" class="muted">Scroll to the end of the notice to continue.</p>

@@ -294,3 +294,38 @@ def test_pages_use_no_inline_style_or_script(tmp_path, monkeypatch):
     for path in ("/dashboard", "/jobs?q=&place=", "/tracker", "/gap"):
         html = c.get(path).get_data(as_text=True)
         assert " style=" not in html and "<style" not in html and "<script>" not in html, path
+
+
+def test_invite_code(tmp_path):
+    app = create_app({"DB_PATH": str(tmp_path / "i.db"), "SECRET_KEY": "test", "INVITE_CODE": "open-sesame"})
+    c = app.test_client()
+    data = dict(email="i@example.com", password="long-password-1", agree="on")
+    assert c.post("/register", data=dict(data, csrf=token(c), invite="wrong")).status_code == 200
+    assert c.post("/register", data=dict(data, csrf=token(c), invite="open-sesame")).status_code == 302
+
+
+def test_public_server_needs_secret_key_and_invite(tmp_path, monkeypatch):
+    monkeypatch.setenv("WEBSITE_SITE_NAME", "x")
+    monkeypatch.delenv("SECRET_KEY", raising=False)
+    monkeypatch.delenv("INVITE_CODE", raising=False)
+    with pytest.raises(RuntimeError):
+        create_app({"DB_PATH": str(tmp_path / "s.db")})
+    app = create_app({"DB_PATH": str(tmp_path / "s.db"), "SECRET_KEY": "k" * 64})
+    c = app.test_client()
+    r = c.post("/register", data=dict(csrf=token(c), email="c@example.com", password="long-password-1", agree="on"))
+    assert "Sign-up is closed" in r.get_data(as_text=True)
+
+
+def test_upload_does_not_keep_resume_sentences(tmp_path):
+    app = create_app({"DB_PATH": str(tmp_path / "u.db"), "SECRET_KEY": "test"})
+    c = signup(app)
+    csrf = token(c, "/profile")
+    import jobmatch.app as module
+    original = module.read_resume
+    module.read_resume = lambda *a: "Experience\nDeveloper Jan 2020 - Present\nAcme\n- Secretly built Python tools."
+    try:
+        c.post("/profile", data=dict(csrf=csrf, resume=(io.BytesIO(b"x"), "r.pdf")))
+    finally:
+        module.read_resume = original
+    details = connect(app.config["DB_PATH"]).execute("SELECT details FROM timeline").fetchone()[0]
+    assert "Python" in details and "Secretly" not in details

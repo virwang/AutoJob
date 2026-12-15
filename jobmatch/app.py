@@ -27,7 +27,7 @@ FREE_TRACK_LIMIT = 20
 STATUSES = ["Saved", "Applied", "Interview", "Offer", "Rejected", "No Response", "Withdrawn"]
 PAGE_SIZE = 25
 KINDS = ["Work", "Education", "Project", "Certificate", "Volunteer", "Activity", "Award"]
-NOTICE_VERSION = "V1.1.1"
+NOTICE_VERSION = "V1.2"
 
 
 def stored_key(db_path):
@@ -51,14 +51,20 @@ def create_app(config=None):
         DEMO_MODE=os.environ.get("DEMO_MODE") == "1",
         MAX_AGE_DAYS=int(os.environ.get("MAX_AGE_DAYS", "14")),
     )
+    app.config.setdefault("INVITE_CODE", os.environ.get("INVITE_CODE", "").strip())
     app.config.update(config or {})
+    on_azure = bool(os.environ.get("WEBSITE_SITE_NAME"))
     # Real uploads are always on for a private copy. A public demo must switch them on.
     app.config.setdefault("ALLOW_UPLOAD", not app.config["DEMO_MODE"] or os.environ.get("ALLOW_UPLOAD") == "1")
+    # On a public server the key must come from the app settings, not from a file beside the data.
+    if on_azure and len(app.config["SECRET_KEY"] or "") < 32:
+        raise RuntimeError("Set the SECRET_KEY app setting (32 or more random characters).")
     if not app.config["SECRET_KEY"]:
         app.config["SECRET_KEY"] = stored_key(app.config["DB_PATH"])
-    if os.environ.get("WEBSITE_SITE_NAME"):
+    if on_azure:
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
     database.init_app(app)
+    closed = on_azure and app.config["ALLOW_UPLOAD"] and not app.config["INVITE_CODE"]
     hits = {}
     last_purge = [0.0]
 
@@ -167,6 +173,11 @@ def create_app(config=None):
             password = request.form.get("password", "")
             if limited(5):
                 flash("Too many tries. Please wait a few minutes.")
+            elif closed:
+                flash("Sign-up is closed.")
+            elif app.config["INVITE_CODE"] and not hmac.compare_digest(
+                    request.form.get("invite", "").strip().encode(), app.config["INVITE_CODE"].encode()):
+                flash("That invite code is not valid.")
             elif not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email) or len(email) > 200:
                 flash("Enter a valid email address.")
             elif not 10 <= len(password) <= 128:
@@ -214,7 +225,9 @@ def create_app(config=None):
             if request.form.get("sample") and app.config["DEMO_MODE"]:
                 text = SAMPLE_RESUME
             elif upload and upload.filename and app.config["ALLOW_UPLOAD"]:
-                if not g.user["consent"] and not request.form.get("agree"):
+                if (app.config["INVITE_CODE"] or on_azure) and g.user["email"].startswith("guest-"):
+                    flash("The demo account cannot upload files. Register with an invite code, or use the sample resume.")
+                elif not g.user["consent"] and not request.form.get("agree"):
                     flash("Please read and accept the data use notice before uploading.")
                 elif limited(10):
                     flash("Too many tries. Please wait a few minutes.")
@@ -231,6 +244,8 @@ def create_app(config=None):
             if text is not None:
                 skills = sorted(find_skills(text))
                 entries = parse(text)
+                for e in entries:  # keep the skill names, not the resume's own sentences
+                    e["details"] = ", ".join(sorted(find_skills(f"{e['title']}\n{e['org']}\n{e['details']}")))
                 if entries:
                     db().execute("DELETE FROM timeline WHERE user_id=?", (g.user["id"],))
                     database.save_timeline(db(), g.user["id"], entries)
