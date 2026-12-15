@@ -17,7 +17,13 @@ CREATE TABLE IF NOT EXISTS timeline(id INTEGER PRIMARY KEY, user_id INTEGER NOT 
 CREATE TABLE IF NOT EXISTS activity(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   uid TEXT, title TEXT, company TEXT, old_status TEXT, new_status TEXT, at TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE INDEX IF NOT EXISTS activity_user ON activity(user_id, at);
+CREATE TABLE IF NOT EXISTS resumes(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT, size INTEGER, data BLOB NOT NULL, created TEXT DEFAULT CURRENT_TIMESTAMP);
 """
+
+
+# personal details shown on the profile, with their longest length
+PERSONAL = {"name": 100, "headline": 220, "home": 100, "phone": 40, "about": 2600, "languages": 300}
 
 
 def connect(path):
@@ -37,9 +43,12 @@ def db():
 def init_app(app):
     con = connect(app.config["DB_PATH"])
     con.executescript(SCHEMA)
-    if "consent" not in [c["name"] for c in con.execute("PRAGMA table_info(users)")]:
-        con.execute("ALTER TABLE users ADD COLUMN consent TEXT")
-        con.commit()
+    have = [c["name"] for c in con.execute("PRAGMA table_info(users)")]
+    for column, kind in [("consent", "TEXT"), ("verified", "INTEGER NOT NULL DEFAULT 0")] + [
+            (c, "TEXT NOT NULL DEFAULT ''") for c in PERSONAL]:
+        if column not in have:
+            con.execute(f"ALTER TABLE users ADD COLUMN {column} {kind}")
+    con.commit()
     # tracked jobs saved before the activity log existed get one starting entry, so the daily report has a past
     con.execute("""INSERT INTO activity(user_id,uid,title,company,old_status,new_status,at)
         SELECT user_id,uid,title,company,'',status,updated FROM tracked t

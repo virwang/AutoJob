@@ -13,7 +13,8 @@ HEADINGS = {
     "experience": "Work", "work experience": "Work", "professional experience": "Work", "employment": "Work",
     "employment history": "Work", "工作經歷": "Work", "經歷": "Work",
     "education": "Education", "學歷": "Education",
-    "projects": "Project", "academic projects": "Project", "personal projects": "Project", "專案": "Project",
+    "projects": "Project", "community projects": "Project", "selected projects": "Project",
+    "key projects": "Project", "technical projects": "Project", "academic projects": "Project", "personal projects": "Project", "專案": "Project",
     "certifications": "Certificate", "certificates": "Certificate", "licenses & certifications": "Certificate", "證照": "Certificate",
     "volunteer": "Volunteer", "volunteer experience": "Volunteer", "volunteering": "Volunteer",
     "activities": "Activity", "awards": "Award", "honors": "Award",
@@ -108,6 +109,42 @@ def parse(text):
     for e in entries:
         e["details"] = "\n".join(_clean(t, 600) for _, t in e.pop("body"))[:3000]
     return [e for e in entries if e["title"]][:40]
+
+
+ABOUT = {"summary", "profile", "objective", "about"}
+SPOKEN = re.compile(r"english|french|mandarin|chinese|cantonese|japanese|spanish|korean|german|hindi|punjabi|arabic|中文|英文|日文", re.I)
+
+
+def parse_personal(text):
+    """Name, headline, place, phone, about and spoken languages. Missing parts stay empty."""
+    lines = [l.strip() for l in (text or "").splitlines() if l.strip()]
+    keys = [l.rstrip(":：").lower() for l in lines]
+    first = next((i for i, k in enumerate(keys) if k in HEADINGS or k in ABOUT), len(lines))
+    top = lines[:min(first, 6)]
+    out = dict.fromkeys(("name", "headline", "home", "phone", "about", "languages"), "")
+    if top and len(top[0]) <= 60 and not re.search(r"[@\d|]", top[0]):
+        out["name"] = top.pop(0)
+        if top and len(top[0]) <= 120 and not CONTACT.search(top[0]) and "|" not in top[0]:
+            out["headline"] = top.pop(0)
+    for line in top:
+        phone = re.search(r"\+?\(?\d[\d ().-]{7,}\d", line)
+        out["phone"] = out["phone"] or (phone.group() if phone else "")
+        rest = re.sub(r"(?i)\b(linkedin|github|portfolio)\b", "|", CONTACT.sub("|", line))
+        out["home"] = out["home"] or next(
+            (p.strip(" ,()-") for p in re.split(r"[|•·]|\s{2,}", rest) if re.search(r"[^\W\d_]{2}", p)), "")
+    section, about, spoken = None, [], []
+    for line, key in zip(lines, keys):
+        if key in HEADINGS or key in ABOUT:
+            section = key
+        elif section in ABOUT:
+            about.append(line)
+        elif section == "languages":
+            spoken.append(BULLET.sub("", line))
+        elif key.startswith("languages:") and SPOKEN.search(line):
+            spoken.append(line.split(":", 1)[1].strip())
+    out["about"] = _clean(" ".join(about), 2600)
+    out["languages"] = ", ".join(spoken)[:300]
+    return out
 
 
 def valid_date(value, allow_present=False):

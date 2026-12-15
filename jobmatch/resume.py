@@ -1,5 +1,6 @@
 """Read an uploaded resume into text. The file and text are never stored."""
 import io
+import unicodedata
 
 from pypdf import PdfReader
 
@@ -13,6 +14,7 @@ def read_resume(filename, data):
         text = "\n".join(p.extract_text() or "" for p in pages)[:100_000]
     except Exception:
         raise ValueError("Could not read that PDF. Try saving it as a new PDF.")
+    text = unicodedata.normalize("NFKC", text)  # "ﬁ" and similar joined letters become plain ones
     if not text.strip():
         raise ValueError("No text found in that PDF. Scanned images are not supported.")
     return text

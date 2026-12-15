@@ -316,16 +316,79 @@ def test_public_server_needs_secret_key_and_invite(tmp_path, monkeypatch):
     assert "Sign-up is closed" in r.get_data(as_text=True)
 
 
-def test_upload_does_not_keep_resume_sentences(tmp_path):
+def test_upload_keeps_descriptions_without_contacts(tmp_path):
     app = create_app({"DB_PATH": str(tmp_path / "u.db"), "SECRET_KEY": "test"})
     c = signup(app)
     csrf = token(c, "/profile")
     import jobmatch.app as module
     original = module.read_resume
-    module.read_resume = lambda *a: "Experience\nDeveloper Jan 2020 - Present\nAcme\n- Secretly built Python tools."
+    module.read_resume = lambda *a: "Experience\nDeveloper Jan 2020 - Present\nAcme\n- Built Python tools. Ask boss@example.com."
     try:
         c.post("/profile", data=dict(csrf=csrf, resume=(io.BytesIO(b"x"), "r.pdf")))
     finally:
         module.read_resume = original
     details = connect(app.config["DB_PATH"]).execute("SELECT details FROM timeline").fetchone()[0]
-    assert "Python" in details and "Secretly" not in details
+    assert "Built Python tools" in details and "boss@example.com" not in details
+
+def test_company_boards_keep_canada_only():
+    from jobmatch.sources import in_canada
+    for place in ["Toronto, ON", "London, ON", "Remote - Canada", "Halifax, NS", "Mississauga",
+                  "New York, NY; Toronto, ON"]:
+        assert in_canada(place), place
+    for place in ["Vancouver, WA", "Waterloo, Belgium", "London, UK", "On-site - New York, NY",
+                  "Remote on US East", "Ontario, CA", "Taipei, Taiwan", ""]:
+        assert not in_canada(place), place
+
+def test_community_projects_are_not_counted_as_work():
+    from jobmatch.timeline import parse
+    text = "EXPERIENCE\nDeveloper Jul 2020 - Mar 2024\nExample Co\nCOMMUNITY PROJECTS\nSample App May 2026 - Nov 2026\nTeam capstone"
+    assert [e["kind"] for e in parse(text)] == ["Work", "Project"]
+
+
+def test_ten_resumes_then_remove_one(app):
+    a, b = signup(app), signup(app, "b@example.com")
+    for _ in range(11):
+        upload(a, only="1")
+    con = connect(app.config["DB_PATH"])
+    assert con.execute("SELECT COUNT(*) FROM resumes").fetchone()[0] == 10
+    assert not con.execute("SELECT data FROM resumes").fetchone()[0].startswith(b"%PDF")  # encrypted
+    assert con.execute("SELECT COUNT(*) FROM timeline").fetchone()[0] == 0  # "upload only" fills nothing
+    first = con.execute("SELECT MIN(id) FROM resumes").fetchone()[0]
+    assert a.get(f"/resumes/{first}").data.startswith(b"%PDF")
+    assert b.get(f"/resumes/{first}").status_code == 404
+    assert b.post(f"/resumes/{first}/delete", data=dict(csrf=token(b, "/profile"))).status_code == 404
+    a.post(f"/resumes/{first}/delete", data=dict(csrf=token(a, "/profile")))
+    upload(a, only="1")
+    assert con.execute("SELECT COUNT(*) FROM resumes").fetchone()[0] == 10
+
+
+def test_personal_details_from_resume_and_by_hand(app):
+    c = signup(app)
+    upload(c)
+    row = lambda: connect(app.config["DB_PATH"]).execute("SELECT * FROM users").fetchone()
+    assert (row()["name"], row()["phone"], row()["about"]) == ("Sam Test", "519-555-0100", "Developer since 2019 with Java.")
+    c.post("/profile", data=dict(csrf=token(c, "/profile"), headline="Java Developer"))
+    assert row()["headline"] == "Java Developer" and row()["name"] == "Sam Test" and "Java" in row()["skills"]
+
+
+def test_backup_email_once_per_job_and_only_to_confirmed_address(app, monkeypatch):
+    sent = []
+    monkeypatch.setattr("jobmatch.mailer.send", lambda config, to, subject, body, attachments=(): sent.append(
+        (to, body, list(attachments))))
+    app.config.update(SMTP_HOST="smtp.example.com", MAIL_FROM="app@example.com", SITE_URL="https://app.example.com")
+    c = signup(app)
+    upload(c, only="1")
+    apply = lambda job, status="Applied": c.post(f"/jobs/{job}/track", data=dict(csrf=token(c, "/profile"), status=status))
+    apply(1)
+    assert sent == []  # not confirmed yet
+    c.post("/account/verify", data=dict(csrf=token(c, "/profile")))
+    link = re.search(r"https://app\.example\.com(/verify/\S+)", sent.pop()[1]).group(1)
+    other = signup(app, "b@example.com")
+    other.get(link)
+    assert connect(app.config["DB_PATH"]).execute("SELECT SUM(verified) FROM users").fetchone()[0] == 0
+    c.get(link)
+    apply(2)
+    apply(2, "Interview")
+    apply(2)
+    assert len(sent) == 1 and sent[0][0] == "a@example.com"
+    assert sent[0][2][0][0] == "cv.pdf" and sent[0][2][0][1].startswith(b"%PDF")

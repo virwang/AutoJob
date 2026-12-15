@@ -256,3 +256,30 @@ label{font-size:1rem}
   body.shell{grid-template-columns:112px minmax(0,1fr)}
   .side nav a{font-size:.88rem;padding:11px 2px;min-height:58px}
 }
+
+/* ---------- profile, laid out in sections like a professional profile page ---------- */
+.li-card{position:relative}
+.li-card>h2{min-height:44px;padding-right:56px}
+.li-card>.li-action>summary{top:10px;right:14px}
+.li-action>summary{position:absolute;top:8px;right:0;display:grid;place-items:center;width:44px;height:44px;border-radius:50%;list-style:none}
+.li-action>summary::-webkit-details-marker{display:none}
+.li-action>summary:hover,.li-action[open]>summary{background:color-mix(in srgb,var(--accent) 12%,transparent)}
+.li-action[open]>form{margin:8px 0 12px}
+.li-intro{overflow:hidden}
+.li-banner{margin:-16px -16px 0;height:96px;background:linear-gradient(120deg,var(--m1),var(--m2))}
+.li-intro>.li-action>summary{top:104px}
+.li-photo{display:grid;place-items:center;width:96px;height:96px;margin:-48px 0 8px;border-radius:50%;background:var(--brand);color:var(--on-brand);border:4px solid var(--card);font-size:2.4rem;font-weight:800;position:relative}
+.li-intro h1{margin:0;padding-right:56px}.li-intro p{margin:2px 0}
+.li-entry{position:relative;display:flex;gap:14px;padding:14px 0;border-top:1px solid var(--line)}
+.li-logo{flex:none;display:grid;place-items:center;width:48px;height:48px;border-radius:8px;background:color-mix(in srgb,var(--muted) 18%,var(--card));font-weight:800;font-size:1.2rem}
+.li-body{flex:1;min-width:0;padding-right:48px}
+.li-body h3{margin:0;font-size:1.02rem}.li-body p{margin:2px 0}
+.li-entry>.li-action>summary{top:10px}
+.li-entry>.li-action[open]{position:static}
+.li-entry:has(>.li-action[open]){flex-wrap:wrap}
+.li-entry>.li-action[open]{flex-basis:100%}
+.li-file{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 0;border-top:1px solid var(--line)}
+.li-file>a{flex:1 1 220px;font-weight:700}
+.li-file form{margin:0}.li-file button{margin:0}
+.simple .li-file button{width:auto}
+@media (min-width:601px){.li-banner{margin:-22px -26px 0}.li-intro>.li-action>summary{top:104px}}

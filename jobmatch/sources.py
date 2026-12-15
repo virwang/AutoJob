@@ -54,7 +54,26 @@ def lever(board):
                    url=j.get("hostedUrl", ""), posted=posted, partial=0)
 
 
-CANADA = re.compile(r"canada|toronto|vancouver|montr[eé]al|ottawa|calgary|waterloo|london, on|\b(ON|BC|AB|QC|MB|NS)\b", re.I)
+# Canada only. Province codes are case-sensitive, so the word "on" does not count.
+PROVINCE_CODE = re.compile(r",\s*(ON|BC|AB|QC|MB|NS|NB|SK|PE|YT|NU)\b")
+FOREIGN = re.compile(
+    r",\s*(AL|AK|AZ|AR|CO|CT|DE|FL|GA|HI|IA|ID|IL|IN|KS|KY|LA|MA|MD|ME|MI|MN|MO|MS|MT|NC|ND|NE|NH|NJ|NM|NV|NY|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VA|VT|WA|WI|WV|WY|DC|UK|US)\b"
+    r"|(?i:united states|\busa\b|u\.s\.|united kingdom|england|belgium|australia|germany|france|india|ireland|netherlands"
+    r"|california|washington|new york|texas|ontario, ca\b)")
+PLACE = re.compile(
+    r"\b(ontario|quebec|québec|british columbia|alberta|manitoba|saskatchewan|nova scotia|new brunswick|newfoundland"
+    r"|prince edward island|yukon|nunavut|toronto|vancouver|montr[eé]al|ottawa|calgary|edmonton|winnipeg|mississauga"
+    r"|brampton|markham|waterloo|kitchener|halifax|saskatoon)\b", re.I)
+
+
+def in_canada(location):
+    """True if any one of the listed places is in Canada."""
+    for part in re.split(r"[;|/]|\bor\b", location or ""):
+        if re.search(r"\bcanada\b", part, re.I) or PROVINCE_CODE.search(part):
+            return True
+        if PLACE.search(part) and not FOREIGN.search(part):
+            return True
+    return False
 
 
 def fetch_all(queries, days):
@@ -67,7 +86,7 @@ def fetch_all(queries, days):
     for env, fn in (("GREENHOUSE_BOARDS", greenhouse), ("LEVER_BOARDS", lever)):
         for board in filter(None, (b.strip() for b in os.environ.get(env, "").split(","))):
             tasks.append((f"{fn.__name__} {board}", lambda b=board, f=fn: (
-                j for j in f(b) if CANADA.search(j["location"]))))
+                j for j in f(b) if in_canada(j["location"]))))
     for label, task in tasks:
         try:
             jobs += [j for j in task() if j["posted"] >= cutoff and j["url"].startswith(("https://", "http://"))]

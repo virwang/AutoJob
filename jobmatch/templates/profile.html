@@ -1,61 +1,129 @@
 {% extends "base.html" %}
 {% from "_icons.html" import icon %}
-{% macro fields(e) %}
-  <label>Type<select name="kind">{% for k in kinds %}<option {{ 'selected' if e and e.kind == k }}>{{ k }}</option>{% endfor %}</select></label>
+{% macro csrf() %}<input type="hidden" name="csrf" value="{{ csrf_token() }}">{% endmacro %}
+{% macro entry_fields(e, kind) %}
+  {% if e %}<input type="hidden" name="id" value="{{ e.id }}">{% endif %}
+  <label>Type<select name="kind">{% for k in kinds %}<option {{ 'selected' if k == (e.kind if e else kind) }}>{{ k }}</option>{% endfor %}</select></label>
   <label>Title<input name="title" required maxlength="120" value="{{ e.title if e }}"></label>
-  <label>Organisation<input name="org" maxlength="160" value="{{ e.org if e }}"></label>
+  <label>Company, school or organisation<input name="org" maxlength="160" value="{{ e.org if e }}"></label>
   <label>Start (YYYY-MM or YYYY)<input name="start" required pattern="(19|20)\d\d(-(0[1-9]|1[0-2]))?" value="{{ e.start if e }}"></label>
   <label>End (YYYY-MM, YYYY or present)<input name="end" pattern="(19|20)\d\d(-(0[1-9]|1[0-2]))?|present" value="{{ e.end if e }}"></label>
-  <label>Skills or notes<textarea name="details" rows="3" maxlength="3000">{{ e.details if e }}</textarea></label>
+  <label>Description<textarea name="details" rows="4" maxlength="3000">{{ e.details if e }}</textarea></label>
 {% endmacro %}
-{% block body %}
-<div class="simple">
-<h1>Your profile</h1>
-<form method="post" enctype="multipart/form-data">
-  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-  {% if config.ALLOW_UPLOAD or config.DEMO_MODE %}
-  <section class="card">
-    <h2>Resume</h2>
-    {% if config.ALLOW_UPLOAD %}
-    <label for="resume">PDF, up to 3 MB. The file is not kept.</label>
-    <input id="resume" name="resume" type="file" accept=".pdf,application/pdf">
-    {% if not g.user.consent %}<label class="check"><input type="checkbox" name="agree"> I accept the <a href="{{ url_for('privacy') }}">data use notice</a>.</label>{% endif %}
-    <button>Upload</button>
-    {% endif %}
-    {% if config.DEMO_MODE %}<button class="ghost" name="sample" value="1">Use a sample resume</button>{% endif %}
-  </section>
-  {% endif %}
-  <section class="card">
-    <h2>What you're looking for</h2>
-    <label for="title">Job title</label>
-    <input id="title" name="title" value="{{ g.user.title }}" placeholder="e.g. developer">
-    <label for="location">Location</label>
-    <input id="location" name="location" value="{{ g.user.location }}" placeholder="e.g. London">
-    <label for="skills">Skills (separate with commas)</label>
-    <textarea id="skills" name="skills" rows="4">{{ skills | join(', ') }}</textarea>
-    <button>Save</button>
-    <a class="btn ghost" href="{{ url_for('jobs') }}">See my matches</a>
-  </section>
-</form>
-{% if items or skills %}
-<section class="card" id="history">
-  <h2>Experience and education</h2>
-  <details class="row-action"><summary title="Add an entry" aria-label="Add an entry">{{ icon('plus') }}</summary>
-    <form method="post" action="{{ url_for('save_entry') }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}">{{ fields(none) }}<button>Add</button></form>
+{% macro section(heading, add_kind, shown) %}
+<section class="card li-card">
+  <h2>{{ heading }}</h2>
+  <details class="li-action"><summary title="Add to {{ heading }}" aria-label="Add to {{ heading }}">{{ icon('plus') }}</summary>
+    <form method="post" action="{{ url_for('save_entry') }}">{{ csrf() }}{{ entry_fields(none, add_kind) }}<button>Add</button></form>
   </details>
-  {% for e in items %}
-  <div class="entry">
-    <p><b>{{ e.title }}</b>{% if e.org %} · {{ e.org }}{% endif %}<br><span class="muted">{{ e.dates }}</span></p>
-    <details class="row-action"><summary title="Edit" aria-label="Edit {{ e.title }}">{{ icon('edit') }}</summary>
-      <form method="post" action="{{ url_for('save_entry') }}">
-        <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="id" value="{{ e.id }}">
-        {{ fields(e) }}
+  {% for e in items if e.kind in shown %}
+  <div class="li-entry">
+    <span class="li-logo" aria-hidden="true">{{ (e.org or e.title)[0]|upper }}</span>
+    <div class="li-body">
+      <h3>{{ e.title }}</h3>
+      {% if e.org %}<p>{{ e.org }}</p>{% endif %}
+      <p class="muted">{{ e.dates }}{% if e.length %} · {{ e.length }}{% endif %}</p>
+      {% if e.details %}<p class="desc">{{ e.details }}</p>{% endif %}
+      {% if e.skills %}<p class="muted"><b>Skills:</b> {{ e.skills | join(' · ') }}</p>{% endif %}
+    </div>
+    <details class="li-action"><summary title="Edit" aria-label="Edit {{ e.title }}">{{ icon('edit') }}</summary>
+      <form method="post" action="{{ url_for('save_entry') }}">{{ csrf() }}{{ entry_fields(e, add_kind) }}
         <button>Save</button> <button class="danger" name="delete" value="1" formnovalidate>Delete</button>
       </form>
     </details>
   </div>
-  {% else %}<p class="muted">Upload a resume, or add an entry yourself.</p>{% endfor %}
+  {% else %}<p class="muted">Nothing here yet. Use + to add it yourself, or upload a resume.</p>{% endfor %}
 </section>
-{% endif %}
+{% endmacro %}
+{% block body %}
+<div class="simple">
+<section class="card li-card li-intro">
+  <div class="li-banner"></div>
+  <span class="li-photo" aria-hidden="true">{{ (g.user.name or g.user.email)[0]|upper }}</span>
+  <h1>{{ g.user.name or 'Add your name' }}</h1>
+  <p>{{ g.user.headline or 'Add a headline: your role or what you are looking for' }}</p>
+  <p class="muted">{{ [g.user.home, g.user.phone, g.user.email if not g.user.email.startswith('guest-') else ''] | select | join(' · ') }}</p>
+  <details class="li-action"><summary title="Edit intro" aria-label="Edit intro">{{ icon('edit') }}</summary>
+    <form method="post">{{ csrf() }}
+      <label>Full name<input name="name" maxlength="100" autocomplete="name" value="{{ g.user.name }}"></label>
+      <label>Headline<input name="headline" maxlength="220" value="{{ g.user.headline }}"></label>
+      <label>City and country<input name="home" maxlength="100" value="{{ g.user.home }}"></label>
+      <label>Phone<input name="phone" type="tel" maxlength="40" autocomplete="tel" value="{{ g.user.phone }}"></label>
+      <button>Save</button>
+    </form>
+  </details>
+</section>
+
+<section class="card li-card" id="resumes">
+  <h2>Resumes and CVs</h2>
+  <p class="muted">{{ files | length }} of {{ max_files }} saved. PDF only, up to 3 MB each.</p>
+  {% for f in files %}
+  <div class="li-file">
+    <a href="{{ url_for('download_resume', resume_id=f.id) }}">{{ f.name }}</a>
+    <span class="muted">{{ f.created[:10] }} · {{ (f.size / 1024) | round | int }} KB</span>
+    <form method="post" action="{{ url_for('fill_from_resume', resume_id=f.id) }}">{{ csrf() }}<button class="ghost" title="Replaces your experience, skills and intro with what this file says">Auto-fill from this</button></form>
+    <form method="post" action="{{ url_for('delete_resume', resume_id=f.id) }}">{{ csrf() }}<button class="ghost" aria-label="Remove {{ f.name }}">Remove</button></form>
+  </div>
+  {% endfor %}
+  {% if config.ALLOW_UPLOAD or config.DEMO_MODE %}
+  <form method="post" enctype="multipart/form-data">{{ csrf() }}
+    {% if files | length >= max_files %}
+    <p class="flash">You have {{ max_files }} resumes. Remove one to add a new one.</p>
+    {% elif config.ALLOW_UPLOAD %}
+    <label for="resume">Add a resume</label>
+    <input id="resume" name="resume" type="file" accept=".pdf,application/pdf">
+    {% if not accepted %}<label class="check"><input type="checkbox" name="agree"> I accept the <a href="{{ url_for('privacy') }}">data use notice</a>.</label>{% endif %}
+    <button>Upload and auto-fill my profile</button>
+    <button class="ghost" name="only" value="1">Upload only</button>
+    <p class="muted">Auto-fill replaces your experience, education and skills. To fill them in yourself, choose Upload only or use the + buttons below.</p>
+    {% endif %}
+    {% if config.DEMO_MODE %}<button class="ghost" name="sample" value="1">Use a sample resume</button>{% endif %}
+  </form>
+  {% endif %}
+</section>
+
+<section class="card li-card">
+  <h2>About</h2>
+  <p class="desc">{{ g.user.about or 'Add a short summary of your experience.' }}</p>
+  <details class="li-action"><summary title="Edit about" aria-label="Edit about">{{ icon('edit') }}</summary>
+    <form method="post">{{ csrf() }}<label>About<textarea name="about" rows="6" maxlength="2600">{{ g.user.about }}</textarea></label><button>Save</button></form>
+  </details>
+</section>
+
+<div id="history">
+{{ section('Experience', 'Work', ['Work']) }}
+{{ section('Education', 'Education', ['Education']) }}
+{{ section('Projects', 'Project', ['Project']) }}
+{{ section('Licenses and certifications', 'Certificate', ['Certificate']) }}
+</div>
+
+<section class="card li-card">
+  <h2>Skills</h2>
+  <p>{% for s in skills %}<span class="chip">{{ s }}</span>{% else %}<span class="muted">No skills yet.</span>{% endfor %}</p>
+  <details class="li-action"><summary title="Edit skills" aria-label="Edit skills">{{ icon('edit') }}</summary>
+    <form method="post">{{ csrf() }}<label>Skills (separate with commas)<textarea name="skills" rows="4">{{ skills | join(', ') }}</textarea></label><button>Save</button></form>
+  </details>
+</section>
+
+{{ section('Volunteering and activities', 'Volunteer', ['Volunteer', 'Activity']) }}
+{{ section('Honors and awards', 'Award', ['Award']) }}
+
+<section class="card li-card">
+  <h2>Languages</h2>
+  <p>{{ g.user.languages or 'Add the languages you speak.' }}</p>
+  <details class="li-action"><summary title="Edit languages" aria-label="Edit languages">{{ icon('edit') }}</summary>
+    <form method="post">{{ csrf() }}<label>Languages<input name="languages" maxlength="300" value="{{ g.user.languages }}"></label><button>Save</button></form>
+  </details>
+</section>
+
+<form method="post" class="card">{{ csrf() }}
+  <h2>What you're looking for</h2>
+  <label for="title">Job title</label>
+  <input id="title" name="title" value="{{ g.user.title }}" placeholder="e.g. developer">
+  <label for="location">Location</label>
+  <input id="location" name="location" value="{{ g.user.location }}" placeholder="e.g. London">
+  <button>Save</button>
+  <a class="btn ghost" href="{{ url_for('jobs') }}">See my matches</a>
+</form>
 </div>
 {% endblock %}

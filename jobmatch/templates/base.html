@@ -11,7 +11,7 @@
 <body class="{{ 'shell' if g.user else 'plain' }}">
 {% if g.user %}
 <aside class="side">
-  <a class="brandmark" href="{{ url_for('dashboard') }}" aria-label="Job Match Canada, home">JM</a>
+  <a class="brandmark" href="{{ url_for('dashboard') }}" aria-label="AutoJob, home">AJ</a>
   <nav aria-label="Main">
   {% for ep, label in [('dashboard','Dashboard'),('jobs','Jobs'),('tracker','Tracker'),('gap','Gap'),('profile','Profile'),('account','Account')] %}
     <a href="{{ url_for(ep) }}" {% if request.endpoint == ep %}class="on" aria-current="page"{% endif %}>{{ icon(ep) }}<span>{{ label }}</span></a>
@@ -22,13 +22,13 @@
 </aside>
 <div class="content">
 {% set name = 'Demo user' if g.user.email.startswith('guest-') else g.user.email.split('@')[0] %}
-<div class="userbar"><span class="brand">&#127809; Job Match <small>Canada</small></span>
+<div class="userbar"><span class="brand">&#127809; AutoJob</span>
   <a class="user {{ g.user.plan }}" href="{{ url_for('account') }}">
     <span class="avatar" aria-hidden="true">{{ name[0]|upper }}</span><span class="uname">{{ name }}</span>
     <span class="badge">{{ '&#9733; PRO'|safe if g.user.plan == 'pro' else 'Free' }}</span></a></div>
 <main>
 {% else %}
-<header><a class="brand" href="/">&#127809; Job Match <small>Canada</small></a>
+<header><a class="brand" href="/">&#127809; AutoJob</a>
 <div class="tools"><button type="button" id="theme" class="toggle" hidden></button></div></header>
 <nav class="topnav"><a href="{{ url_for('login') }}">Sign in</a><a href="{{ url_for('register') }}">Register</a><a href="{{ url_for('plans') }}">Plans</a></nav>
 <main>

@@ -7,6 +7,7 @@ import time
 from datetime import date, datetime, timedelta, timezone
 from functools import wraps
 
+from itsdangerous import BadData, URLSafeTimedSerializer
 from flask import (Flask, abort, flash, g, redirect, render_template, request, send_file, session, url_for)
 from openpyxl import Workbook
 from werkzeug.middleware.proxy_fix import ProxyFix
@@ -14,20 +15,20 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from . import db as database
 from .db import db
-from . import jobmeta, report
+from . import jobmeta, mailer, report, resumes
 from .demo import DEMO_HISTORY, PRO_PRICE, SAMPLE_RESUME, SAMPLE_TRACKED
 from .matching import analyse, by_category, trend
 from .notice import notice_html
 from .resume import read_resume
 from .skills import find_skills, normalize
 from .sources import DEFAULT_QUERIES, fetch_all
-from .timeline import build_view, parse, valid_date
+from .timeline import build_view, parse, parse_personal, valid_date
 
 FREE_TRACK_LIMIT = 20
 STATUSES = ["Saved", "Applied", "Interview", "Offer", "Rejected", "No Response", "Withdrawn"]
 PAGE_SIZE = 25
 KINDS = ["Work", "Education", "Project", "Certificate", "Volunteer", "Activity", "Award"]
-NOTICE_VERSION = "V1.2"
+NOTICE_VERSION = "V1.3"
 
 
 def stored_key(db_path):
@@ -50,6 +51,8 @@ def create_app(config=None):
         SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_SECURE=os.environ.get("COOKIE_SECURE") == "1",
         DEMO_MODE=os.environ.get("DEMO_MODE") == "1",
         MAX_AGE_DAYS=int(os.environ.get("MAX_AGE_DAYS", "14")),
+        **{k: os.environ.get(k, "").strip() for k in
+           ("SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASSWORD", "MAIL_FROM", "SITE_URL")},
     )
     app.config.setdefault("INVITE_CODE", os.environ.get("INVITE_CODE", "").strip())
     app.config.update(config or {})
@@ -215,53 +218,172 @@ def create_app(config=None):
         session.clear()
         return redirect(url_for("login"))
 
+    def fill_profile(text):
+        """Copy what a resume says into the profile. Parts the resume lacks are left as they are."""
+        skills = sorted(find_skills(text))
+        entries = parse(text)
+        if entries:
+            db().execute("DELETE FROM timeline WHERE user_id=?", (g.user["id"],))
+            database.save_timeline(db(), g.user["id"], entries)
+        found = {k: v[:database.PERSONAL[k]] for k, v in parse_personal(text).items() if v}
+        for column, value in found.items():  # column names come from the fixed list above
+            db().execute(f"UPDATE users SET {column}=? WHERE id=?", (value, g.user["id"]))
+        db().execute("UPDATE users SET skills=? WHERE id=?", (",".join(skills), g.user["id"]))
+        flash(f"Found {len(skills)} skills and {len(entries)} experience entries. Please check them."
+              if entries else f"Found {len(skills)} skills, but no dated entries. You can add entries by hand.")
+
+    def no_entries():
+        return not db().execute("SELECT 1 FROM timeline WHERE user_id=?", (g.user["id"],)).fetchone()
+
     @app.route("/profile", methods=["GET", "POST"])
     @login_required
     def profile():
         if request.method == "POST":
-            skills = normalize(request.form.get("skills", ""))
+            form = request.form
             upload = request.files.get("resume")
-            text = None
-            first = not db().execute("SELECT 1 FROM timeline WHERE user_id=?", (g.user["id"],)).fetchone()
-            if request.form.get("sample") and app.config["DEMO_MODE"]:
+            text, first, back = None, no_entries(), "profile"
+            # only the fields that were sent are changed, so each card can save on its own
+            changed = {k: form[k].strip()[:n] for k, n in {**database.PERSONAL, "title": 80, "location": 80}.items()
+                       if k in form}
+            if "skills" in form:
+                changed["skills"] = ",".join(normalize(form["skills"]))
+            for column, value in changed.items():  # column names come from the fixed lists above
+                db().execute(f"UPDATE users SET {column}=? WHERE id=?", (value, g.user["id"]))
+            if form.get("sample") and app.config["DEMO_MODE"]:
                 text = SAMPLE_RESUME
             elif upload and upload.filename and app.config["ALLOW_UPLOAD"]:
+                accepted = (g.user["consent"] or "").startswith(NOTICE_VERSION + " ")
                 if (app.config["INVITE_CODE"] or on_azure) and g.user["email"].startswith("guest-"):
                     flash("The demo account cannot upload files. Register with an invite code, or use the sample resume.")
-                elif not g.user["consent"] and not request.form.get("agree"):
+                elif not accepted and not form.get("agree"):
                     flash("Please read and accept the data use notice before uploading.")
-                elif limited(10):
+                elif limited(30):
                     flash("Too many tries. Please wait a few minutes.")
                 else:
+                    data = upload.read()
                     try:
-                        text = read_resume(upload.filename, upload.read())
+                        read = read_resume(upload.filename, data)
                     except ValueError as e:
                         flash(str(e))
-                    if text is not None:
-                        db().execute("UPDATE users SET consent=coalesce(consent, ?) WHERE id=?",
-                                     (f"{NOTICE_VERSION} {date.today()}", g.user["id"]))
-            else:
+                    else:
+                        if not resumes.add(db(), app.config["SECRET_KEY"], g.user["id"], upload.filename, data):
+                            flash(f"You already have {resumes.MAX_RESUMES} resumes. Remove one to add a new one.")
+                        else:
+                            db().execute("UPDATE users SET consent=? WHERE id=?",
+                                         (f"{NOTICE_VERSION} {date.today()}", g.user["id"]))
+                            if form.get("only"):
+                                flash("Resume saved.")
+                            else:
+                                text = read
+            elif changed:
                 flash("Profile saved.")
             if text is not None:
-                skills = sorted(find_skills(text))
-                entries = parse(text)
-                for e in entries:  # keep the skill names, not the resume's own sentences
-                    e["details"] = ", ".join(sorted(find_skills(f"{e['title']}\n{e['org']}\n{e['details']}")))
-                if entries:
-                    db().execute("DELETE FROM timeline WHERE user_id=?", (g.user["id"],))
-                    database.save_timeline(db(), g.user["id"], entries)
-                flash(f"Found {len(skills)} skills and {len(entries)} experience entries. Please check them."
-                      if entries else f"Found {len(skills)} skills, but no dated entries. You can add entries by hand.")
-            db().execute("UPDATE users SET skills=?, title=?, location=? WHERE id=?",
-                         (",".join(skills), request.form.get("title", "").strip()[:80],
-                          request.form.get("location", "").strip()[:80], g.user["id"]))
+                fill_profile(text)
+                if first:
+                    back = "welcome"  # first upload: check the basics, away from the history
             db().commit()
-            if text is not None and first:
-                return redirect(url_for("welcome"))  # first upload: check the basics, away from the history
-            return redirect(url_for("jobs" if request.form.get("next") == "jobs" else "profile"))
+            return redirect(url_for("jobs" if form.get("next") == "jobs" else back))
         rows = db().execute("SELECT * FROM timeline WHERE user_id=?", (g.user["id"],)).fetchall()
         items = build_view([dict(r) for r in rows], date.today())
-        return render_template("profile.html", skills=my_skills(), items=items, kinds=KINDS)
+        return render_template("profile.html", skills=my_skills(), items=items, kinds=KINDS,
+                               files=resumes.listing(db(), g.user["id"]), max_files=resumes.MAX_RESUMES,
+                               accepted=(g.user["consent"] or "").startswith(NOTICE_VERSION + " "))
+
+    def my_resume(resume_id):
+        return resumes.read(db(), app.config["SECRET_KEY"], g.user["id"], resume_id) or abort(404)
+
+    @app.get("/resumes/<int:resume_id>")
+    @login_required
+    def download_resume(resume_id):
+        name, data = my_resume(resume_id)
+        return send_file(io.BytesIO(data), mimetype="application/pdf", as_attachment=True, download_name=name)
+
+    @app.post("/resumes/<int:resume_id>/fill")
+    @login_required
+    def fill_from_resume(resume_id):
+        name, data = my_resume(resume_id)
+        try:
+            fill_profile(read_resume(name, data))
+            db().commit()
+        except ValueError as e:
+            flash(str(e))
+        return redirect(url_for("profile"))
+
+    @app.post("/resumes/<int:resume_id>/delete")
+    @login_required
+    def delete_resume(resume_id):
+        if not resumes.delete(db(), g.user["id"], resume_id):
+            abort(404)
+        db().commit()
+        flash("Resume removed.")
+        return redirect(url_for("profile", _anchor="resumes"))
+
+    def signer():
+        return URLSafeTimedSerializer(app.config["SECRET_KEY"], salt="verify-email")
+
+    def is_guest():
+        return g.user["email"].startswith("guest-")
+
+    @app.post("/account/verify")
+    @login_required
+    def send_verification():
+        if not mailer.configured(app.config) or is_guest():
+            abort(404)
+        if limited(3):
+            flash("Too many tries. Please wait a few minutes.")
+        else:
+            token = signer().dumps([g.user["id"], g.user["email"]])
+            link = app.config["SITE_URL"].rstrip("/") + url_for("verify_email", token=token)
+            try:
+                mailer.send(app.config, g.user["email"], "Confirm your email for AutoJob",
+                            f"Open this link within one day to get backup emails:\n\n{link}\n\n"
+                            "If you did not ask for this, ignore this message.\n")
+                flash("Check your inbox for the confirmation link.")
+            except (OSError, ValueError) as e:  # smtplib errors are OSError
+                app.logger.warning("verification mail failed: %s", type(e).__name__)
+                flash("The email could not be sent. Please try again later.")
+        return redirect(url_for("account"))
+
+    @app.get("/verify/<token>")
+    @login_required
+    def verify_email(token):
+        try:
+            claim = signer().loads(token, max_age=86400)
+        except BadData:
+            claim = None
+        if claim != [g.user["id"], g.user["email"]]:
+            flash("That link is not valid for this account, or it has expired.")
+        else:
+            db().execute("UPDATE users SET verified=1 WHERE id=?", (g.user["id"],))
+            db().commit()
+            flash("Email confirmed. You will get a backup after each application.")
+        return redirect(url_for("account"))
+
+    def send_backup(row):
+        """After an application: mail the job details and the saved resumes to the user's confirmed address."""
+        if not mailer.configured(app.config) or is_guest():
+            return
+        if not g.user["verified"]:
+            flash("No backup email yet: confirm your email on the Account page.")
+            return
+        files, left_out, total = [], [], 0
+        for f in resumes.listing(db(), g.user["id"]):  # newest first
+            found = resumes.read(db(), app.config["SECRET_KEY"], g.user["id"], f["id"])
+            if found and total + len(found[1]) <= mailer.MAX_ATTACHED:
+                files.append(found)
+                total += len(found[1])
+            else:
+                left_out.append(f["name"])
+        body = (f"You marked this job as Applied:\n\n{row['title']}\n{row['company']}\n{row['location']}\n{row['url']}\n\n"
+                f"Date: {report.today()}\nAttached resumes: {len(files)}\n")
+        if left_out:
+            body += "Not attached (download them from your profile): " + ", ".join(left_out) + "\n"
+        try:
+            mailer.send(app.config, g.user["email"], f"Application backup: {row['title']} - {row['company']}", body, files)
+            flash("A backup email with your resumes was sent to you.")
+        except (OSError, ValueError) as e:
+            app.logger.warning("backup mail failed: %s", type(e).__name__)
+            flash("Your application was recorded, but the backup email could not be sent.")
 
     @app.get("/welcome")
     @login_required
@@ -358,7 +480,7 @@ def create_app(config=None):
         row = db().execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone() or abort(404)
         saved = set_status(row, request.form.get("status", ""))
         if saved and app.config["DEMO_MODE"] and request.form.get("demo_apply"):
-            flash("Demo application recorded as Applied. Nothing was sent to anyone.")
+            flash("Demo application recorded as Applied. Nothing was sent to the employer.")
         back = request.form.get("next", "")
         # only come back to a page of this site
         return redirect(back if back.startswith("/") and not back.startswith("//") and "\\" not in back
@@ -366,6 +488,8 @@ def create_app(config=None):
 
     def set_status(row, status):
         key = (g.user["id"], row["uid"])
+        applied_before = db().execute("SELECT 1 FROM activity WHERE user_id=? AND uid=? AND new_status='Applied'",
+                                      key).fetchone()
         exists = db().execute("SELECT status FROM tracked WHERE user_id=? AND uid=?", key).fetchone()
         if not status:
             db().execute("DELETE FROM tracked WHERE user_id=? AND uid=?", key)
@@ -387,6 +511,8 @@ def create_app(config=None):
                          (*key, row["title"], row["company"], row["location"], row["url"], status))
             database.log_activity(db(), g.user["id"], row, "", status)
         db().commit()
+        if status == "Applied" and not applied_before:
+            send_backup(row)  # once per job
         return True
 
     def my_tracked():
@@ -467,7 +593,7 @@ def create_app(config=None):
                 session.clear()
                 flash("Your account and data were deleted.")
                 return redirect(url_for("register"))
-        return render_template("account.html")
+        return render_template("account.html", mail_ready=mailer.configured(app.config))
 
     # ---- operator tasks, protected by TASK_TOKEN ----
     def task_auth():
