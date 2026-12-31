@@ -21,7 +21,7 @@ Version V1.3. No lawyer has reviewed this notice.
 
 ## Where it is stored and who can see it
 - Public demo site: a server on Microsoft Azure in the East US region, so your data leaves Canada. The person who runs the site can access stored data. The host may keep standard server logs, including IP addresses.
-- Private copy: the computer of the person who invited you. That person can access stored data.
+- Private copy: the computer of the person who invited you. That person can access stored data. If you open it over the internet, your traffic passes through Cloudflare.
 
 ## How long we keep it
 - Public demo site: accounts and their data are deleted after about one day.

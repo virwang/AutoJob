@@ -17,7 +17,7 @@ from . import db as database
 from .db import db
 from . import jobmeta, mailer, report, resumes
 from .demo import DEMO_HISTORY, PRO_PRICE, SAMPLE_RESUME, SAMPLE_TRACKED
-from .matching import analyse, by_category, trend
+from .matching import analyse, by_category, gap_report
 from .notice import notice_html
 from .resume import read_resume
 from .skills import find_skills, normalize
@@ -64,7 +64,7 @@ def create_app(config=None):
         raise RuntimeError("Set the SECRET_KEY app setting (32 or more random characters).")
     if not app.config["SECRET_KEY"]:
         app.config["SECRET_KEY"] = stored_key(app.config["DB_PATH"])
-    if on_azure:
+    if on_azure or os.environ.get("TRUST_PROXY") == "1":  # behind one proxy: see the real visitor address
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
     database.init_app(app)
     closed = on_azure and app.config["ALLOW_UPLOAD"] and not app.config["INVITE_CODE"]
@@ -553,8 +553,15 @@ def create_app(config=None):
     @app.get("/gap")
     @login_required
     def gap():
-        top, count = trend([r for _, r in all_results()]) if is_pro() and my_skills() else ([], 0)
-        return render_template("gap.html", top=top, count=count)
+        """Worked out on each visit, so it always matches the newest jobs and skills."""
+        report_ = gap_report(all_results(), report.PENDING_MIN) if my_skills() else None
+        page = max(1, request.args.get("page", 1, type=int))
+        rows = report_["jobs"][(page - 1) * PAGE_SIZE:page * PAGE_SIZE] if report_ else []
+        advice = {j["id"]: by_category(r["missing_required"] + r["missing_nice"]) for j, r in rows} if is_pro() else {}
+        seen = db().execute("SELECT MAX(seen) FROM jobs").fetchone()[0]
+        return render_template("gap.html", gaps=report_, rows=rows, advice=advice, page=page,
+                               more=bool(report_) and report_["total"] > page * PAGE_SIZE,
+                               updated=report.local_day(seen), now=report.today(), min_score=report.PENDING_MIN)
 
     @app.get("/plans")
     def plans():

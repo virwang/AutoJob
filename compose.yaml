@@ -1,0 +1,30 @@
+# AutoJob on your own computer. "web" and "scheduler" always run; "tunnel" only when you share it.
+x-app: &app
+  build: .
+  env_file: .env
+  volumes:
+    - appdata:/app/data
+  restart: unless-stopped
+
+services:
+  web:
+    <<: *app
+    environment:
+      TRUST_PROXY: "1"
+      COOKIE_SECURE: "1"
+    ports:
+      - "127.0.0.1:8001:8001"  # this computer only; outside visitors come through the tunnel
+
+  scheduler:
+    <<: *app
+    command: ["python", "-m", "jobmatch.scheduler"]
+    depends_on: [web]
+
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    command: tunnel --no-autoupdate --url http://web:8001
+    profiles: [share]
+    depends_on: [web]
+
+volumes:
+  appdata:

@@ -46,8 +46,18 @@ def by_category(names):
     return groups
 
 
-def trend(results, top=10):
-    """Skills most often missing across a user's best matches."""
-    best = sorted((r for r in results if r["score"] is not None), key=lambda r: -r["score"])[:30]
-    count = Counter(s for r in best for s in r["missing_required"] + r["missing_nice"])
-    return count.most_common(top), len(best)
+def gap_report(results, min_score):
+    """Gaps across every job that scores min_score or more: the jobs, and what they most often ask for."""
+    matches = sorted((x for x in results if x[1]["score"] is not None and x[1]["score"] >= min_score),
+                     key=lambda x: (x[1]["score"], x[0]["posted"] or ""), reverse=True)
+    required = Counter(s for _, r in matches for s in r["missing_required"])
+    nice = Counter(s for _, r in matches for s in r["missing_nice"])
+    total = required + nice
+    skills = [{"name": s, "n": n, "required": required[s], "nice": nice[s], "pct": round(100 * n / len(matches))}
+              for s, n in sorted(total.items(), key=lambda x: (-x[1], -required[x[0]], x[0]))]
+    # a job counts once per category, however many skills of that category it is missing
+    groups = Counter(c for _, r in matches for c in by_category(r["missing_required"] + r["missing_nice"]))
+    categories = [{"name": c, "n": n, "pct": round(100 * n / len(matches))}
+                  for c, n in sorted(groups.items(), key=lambda x: (-x[1], x[0]))]
+    return {"jobs": matches, "total": len(matches), "skills": skills, "categories": categories,
+            "no_gap": sum(1 for _, r in matches if not r["missing_required"] and not r["missing_nice"])}

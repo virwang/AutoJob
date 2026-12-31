@@ -392,3 +392,40 @@ def test_backup_email_once_per_job_and_only_to_confirmed_address(app, monkeypatc
     apply(2)
     assert len(sent) == 1 and sent[0][0] == "a@example.com"
     assert sent[0][2][0][0] == "cv.pdf" and sent[0][2][0][1].startswith(b"%PDF")
+
+
+def test_gap_page_analyses_every_good_match(tmp_path, monkeypatch):
+    from jobmatch.matching import gap_report
+    app, c = demo_client(tmp_path, monkeypatch)
+    con = connect(app.config["DB_PATH"])
+    skills = con.execute("SELECT skills FROM users").fetchone()[0].split(",")
+    results = [(j, analyse(j, skills)) for j in con.execute("SELECT * FROM jobs")]
+    gaps = gap_report(results, 60)
+    assert gaps["total"] == sum(1 for _, r in results if (r["score"] or 0) >= 60) > 0
+    assert all(s["n"] == s["required"] + s["nice"] <= gaps["total"] for s in gaps["skills"])
+    assert [s["n"] for s in gaps["skills"]] == sorted((s["n"] for s in gaps["skills"]), reverse=True)
+
+    free = c.get("/gap").get_data(as_text=True)
+    assert "Job by job" in free and "Missing" in free  # every job shows its missing skills
+    assert "Most often missing" not in free and "Gaps by area" not in free  # the report is Pro
+    assert "Marketing Coordinator" not in free  # below 60%
+    c.post("/subscribe", data=dict(csrf=token(c, "/profile"), action="subscribe"))
+    pro = c.get("/gap").get_data(as_text=True)
+    assert "Most missing skills" in pro and "Gaps by area" in pro and "Jobs asking" in pro
+    assert " style=" not in pro
+    assert c.get("/gap?page=abc").status_code == 200
+
+
+def test_scheduler_fetches_once_a_day(tmp_path, monkeypatch):
+    from jobmatch import scheduler
+    marker = str(tmp_path / "last_fetch")
+    assert scheduler.due(marker, 0)
+    app = create_app({"DB_PATH": str(tmp_path / "s.db"), "SECRET_KEY": "test"})
+    app.extensions["fetch_jobs"] = lambda: {"fetched": 0, "errors": []}
+    scheduler.run_once(app, marker)
+    import os, time
+    assert scheduler.due(marker, time.time())  # nothing fetched, so it tries again
+    app.extensions["fetch_jobs"] = lambda: {"fetched": 3, "errors": []}
+    scheduler.run_once(app, marker)
+    assert not scheduler.due(marker, time.time())
+    assert scheduler.due(marker, os.path.getmtime(marker) + scheduler.DAY)

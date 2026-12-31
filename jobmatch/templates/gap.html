@@ -1,17 +1,88 @@
 {% extends "base.html" %}
+{% from "_score.html" import score %}
+{% block title %}Gap analysis · Job Match{% endblock %}
+{% macro bar(n, most, cls='', from=0) %}<rect x="{{ (100 * from / most)|round(2) }}" width="{{ (100 * n / most)|round(2) }}" height="8" class="hbar-fill {{ cls }}"/>{% endmacro %}
 {% block body %}
+<div class="page-head">
+  <div><h1>Gap analysis</h1>
+  <p class="muted">Every job at {{ min_score }}% match or more, analysed automatically.{% if updated %} Job list updated {{ updated.strftime('%b %d, %Y') }}.{% endif %}</p></div>
+</div>
+
+{% if not gaps %}
+<section class="card"><p>Add your skills in <a href="{{ url_for('profile') }}">Profile</a> first.</p></section>
+{% elif not gaps.total %}
+<section class="card"><p>No job is at {{ min_score }}% or more yet. New matches appear here after the next job update.</p></section>
+{% else %}
+
+{% if g.user.plan != 'pro' %}
 <section class="card">
-  <h1>Your skill gaps</h1>
-  {% if g.user.plan != 'pro' %}
-    <p>Pro shows which missing skills appear most often across your best matches, so you know what to learn first.</p>
-    <p class="muted">On the free plan, open any job to see what it is missing.</p>
-    <a class="btn" href="{{ url_for('plans') }}">See plans</a>
-  {% elif top %}
-    <p class="muted">Most often missing in your {{ count }} best matches:</p>
-    <table><tr><th>Skill</th><th>Jobs asking</th></tr>
-    {% for name, n in top %}<tr><td>{{ name }}</td><td><meter min="0" max="{{ count }}" value="{{ n }}"></meter> {{ n }}</td></tr>{% endfor %}</table>
-  {% else %}
-    <p>Add your skills in <a href="{{ url_for('profile') }}">Profile</a> first.</p>
-  {% endif %}
+  <h2>Report</h2>
+  <p>The gap report shows which missing skills appear most often across your {{ gaps.total }} matches, with charts. It is for Pro users. <a href="{{ url_for('plans') }}">See plans</a></p>
 </section>
+{% elif not gaps.skills %}
+<section class="card"><p>Your skills cover everything these {{ gaps.total }} jobs list.</p></section>
+{% else %}
+<section class="card summary">
+  <h2>Report</h2>
+  <p>{{ gaps.total }} job{{ ' matches' if gaps.total == 1 else 's match' }} you at {{ min_score }}% or more, {{ gaps.no_gap }} with nothing missing.
+  Most often missing: {% for s in gaps.skills[:3] %}<b>{{ s.name }}</b> ({{ s.n }} job{{ '' if s.n == 1 else 's' }}){{ ', ' if not loop.last else '.' }}{% endfor %}</p>
+</section>
+<div class="two">
+  <section class="card">
+    <h2>Most missing skills</h2>
+    <p class="muted">Jobs asking for each skill you lack, out of {{ gaps.total }}.</p>
+    <p class="legend"><span class="key required"></span>Required <span class="key nice"></span>Nice to have</p>
+    {% set most = gaps.skills[0].n %}
+    <ul class="bars gapbars">
+    {% for s in gaps.skills[:10] %}
+      <li><span class="bar-name">{{ s.name }}</span>
+        <svg viewBox="0 0 100 8" preserveAspectRatio="none" class="hbar" role="img" aria-label="{{ s.required }} required, {{ s.nice }} nice to have"><rect width="100" height="8" class="hbar-bg"/>{{ bar(s.required, most, 'required') }}{{ bar(s.nice, most, 'nice', s.required) }}</svg>
+        <b>{{ s.n }} <span class="muted">({{ s.pct }}%)</span></b></li>
+    {% endfor %}
+    </ul>
+  </section>
+  <section class="card">
+    <h2>Gaps by area</h2>
+    <p class="muted">Jobs missing at least one skill in each area.</p>
+    {% set most = gaps.categories[0].n %}
+    <ul class="bars gapbars">
+    {% for c in gaps.categories %}
+      <li><span class="bar-name">{{ c.name }}</span>
+        <svg viewBox="0 0 100 8" preserveAspectRatio="none" class="hbar" aria-hidden="true"><rect width="100" height="8" class="hbar-bg"/>{{ bar(c.n, most) }}</svg>
+        <b>{{ c.n }} <span class="muted">({{ c.pct }}%)</span></b></li>
+    {% endfor %}
+    </ul>
+  </section>
+</div>
+{% endif %}
+
+<section class="card">
+  <h2>Job by job</h2>
+  <p class="muted">{{ gaps.total }} job{{ '' if gaps.total == 1 else 's' }}, {{ gaps.no_gap }} with nothing missing.</p>
+  {% for j, r in rows %}
+  <div class="row gaprow">
+    {{ score(r) }}
+    <div class="row-main">
+      <a href="{{ url_for('job', job_id=j.id) }}"><b>{{ j.title }}</b></a>{% if (j.posted or '')[:10] == now.isoformat() %} <span class="chip">New today</span>{% endif %}<br>
+      <span class="muted">{{ j.company }} · {{ j.location }}{% if j.partial %} · short preview, rough estimate{% endif %}</span>
+      <p class="gaps"><span class="muted">You have:</span> {% for s in r.matched %}<span class="chip">{{ s }}</span>{% else %}<span class="muted">none of the listed skills</span>{% endfor %}</p>
+      {% if g.user.plan == 'pro' %}
+        {% if r.missing_required %}<p class="gaps"><span class="muted">Missing, required:</span> {% for s in r.missing_required %}<span class="chip miss">{{ s }}</span>{% endfor %}</p>{% endif %}
+        {% if r.missing_nice %}<p class="gaps"><span class="muted">Missing, nice to have:</span> {% for s in r.missing_nice %}<span class="chip miss">{{ s }}</span>{% endfor %}</p>{% endif %}
+        {% if advice[j.id] %}<details><summary>What to do next</summary><ul>{% for cat, names in advice[j.id].items() %}
+          <li><b>{{ cat }}</b>: {{ names | join(', ') }}. If you have used any of these, add a real example to your resume. If not, plan to learn it.</li>{% endfor %}</ul></details>{% endif %}
+      {% elif r.missing_required or r.missing_nice %}
+        <p class="gaps"><span class="muted">Missing:</span> {% for s in r.missing_required + r.missing_nice %}<span class="chip miss">{{ s }}</span>{% endfor %}</p>
+      {% endif %}
+      {% if not r.missing_required and not r.missing_nice %}<p class="gaps">Nothing missing.</p>{% endif %}
+    </div>
+  </div>
+  {% endfor %}
+  {% if page > 1 or more %}<p class="pager">
+    {% if page > 1 %}<a class="btn ghost" href="{{ url_for('gap', page=page - 1) }}">Previous</a>{% endif %}
+    {% if more %}<a class="btn ghost" href="{{ url_for('gap', page=page + 1) }}">Next</a>{% endif %}
+  </p>{% endif %}
+  <p class="muted">Scores compare skill keywords only. They do not predict a hiring result.</p>
+</section>
+{% endif %}
 {% endblock %}

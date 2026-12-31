@@ -3,7 +3,7 @@ import os
 from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 
-from .matching import trend
+from .matching import gap_report
 
 APPLIED = ("Applied", "Interview", "Offer", "Rejected", "No Response")  # a job counts as applied from here on
 PENDING_MIN = 60  # an untracked job at or above this score waits for your decision
@@ -79,7 +79,7 @@ def build(results, tracked, activity, now=None):
         x["posted_h"], x["applied_h"] = round(100 * x["posted"] / top), round(100 * x["applied"] / top)
 
     feed = sorted(events, key=lambda e: e[1]["at"], reverse=True)[:8]
-    skills, skills_from = trend([r for _, r in results])
+    gaps = gap_report(results, PENDING_MIN)  # the same numbers as the Gap page
     return {
         "date": now, "total_jobs": len(results),
         "new_today": len(posted_today), "new_matches_today": sum(1 for _, r in posted_today if (r["score"] or 0) >= PENDING_MIN),
@@ -90,7 +90,7 @@ def build(results, tracked, activity, now=None):
         "interview_rate": round(100 * (status["Interview"] + status["Offer"]) / applied) if applied else None,
         "stale": stale, "days": days,
         "feed": [{"when": day_name(d, now), "job": a, "text": describe(a)} for d, a in feed],
-        "skills": skills, "skills_from": skills_from,
+        "skills": [(s["name"], s["n"]) for s in gaps["skills"][:10]], "skills_from": gaps["total"],
     }
 
 

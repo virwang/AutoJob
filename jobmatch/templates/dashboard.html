@@ -77,7 +77,7 @@
   <section class="card">
     <h2>Top skill gaps</h2>
     {% if rep.skills %}
-    <p class="muted">Most often missing in your {{ rep.skills_from }} best matches.</p>
+    <p class="muted">Most often missing in your {{ rep.skills_from }} jobs at {{ pending_min }}% match or more.</p>
     <table>{% for name, n in rep.skills[:6] %}<tr><td>{{ name }}</td><td><meter min="0" max="{{ rep.skills_from }}" value="{{ n }}"></meter> {{ n }}</td></tr>{% endfor %}</table>
     <p><a href="{{ url_for('gap') }}">Full gap report</a></p>
     {% else %}<p class="muted">Add skills in <a href="{{ url_for('profile') }}">Profile</a> to see which ones to learn first.</p>{% endif %}

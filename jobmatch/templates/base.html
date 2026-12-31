@@ -17,15 +17,14 @@
     <a href="{{ url_for(ep) }}" {% if request.endpoint == ep %}class="on" aria-current="page"{% endif %}>{{ icon(ep) }}<span>{{ label }}</span></a>
   {% endfor %}
   </nav>
-  <div class="side-foot">
-    <button type="button" id="theme" class="toggle" hidden></button></div>
 </aside>
 <div class="content">
 {% set name = 'Demo user' if g.user.email.startswith('guest-') else g.user.email.split('@')[0] %}
 <div class="userbar"><span class="brand">&#127809; AutoJob</span>
+  <div class="tools"><button type="button" id="theme" class="toggle" hidden></button>
   <a class="user {{ g.user.plan }}" href="{{ url_for('account') }}">
     <span class="avatar" aria-hidden="true">{{ name[0]|upper }}</span><span class="uname">{{ name }}</span>
-    <span class="badge">{{ '&#9733; PRO'|safe if g.user.plan == 'pro' else 'Free' }}</span></a></div>
+    <span class="badge">{{ '&#9733; PRO'|safe if g.user.plan == 'pro' else 'Free' }}</span></a></div></div>
 <main>
 {% else %}
 <header><a class="brand" href="/">&#127809; AutoJob</a>

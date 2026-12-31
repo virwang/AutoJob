@@ -80,8 +80,6 @@ body.shell{display:grid;grid-template-columns:88px minmax(0,1fr);min-height:100v
 .side nav a{display:flex;flex-direction:column;align-items:center;gap:2px;padding:9px 2px;border-radius:10px;text-decoration:none;color:var(--muted);font-size:.72rem;min-height:44px}
 .side nav a:hover{background:color-mix(in srgb,var(--accent) 10%,transparent)}
 .side nav a.on{color:var(--brand);background:color-mix(in srgb,var(--brand) 14%,transparent);font-weight:700}
-.side-foot{margin-top:auto;display:flex;flex-direction:column;align-items:center;gap:8px}
-.side .toggle{font-size:.7rem;padding:4px 8px;min-height:32px}
 .content{min-width:0}
 .shell main{max-width:1180px;margin:0 auto;padding:22px 24px 32px}
 .shell footer{max-width:1180px;margin:0 auto;padding:0 24px 24px}
@@ -184,6 +182,9 @@ h1{font-size:1.5rem}
 .hbar-fill{fill:#6b7fd7}
 .hbar-fill.st-applied{fill:#2f7fd8}.hbar-fill.st-interview{fill:#e0a31a}.hbar-fill.st-offer{fill:#12a56f}
 .hbar-fill.st-rejected{fill:#c8554d}.hbar-fill.st-no-response{fill:#8b95a1}.hbar-fill.st-withdrawn{fill:#b0a28f}
+.bars.gapbars li{grid-template-columns:minmax(0,130px) 1fr 76px}.gapbars .bar-name{overflow-wrap:anywhere}
+.hbar-fill.required,.key.required{fill:#c8102e;background:#c8102e}.hbar-fill.nice,.key.nice{fill:#e8a0a8;background:#e8a0a8}
+.row.gaprow{align-items:flex-start}
 .feed{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:10px}
 .feed li{display:grid;grid-template-columns:86px 1fr;gap:10px;align-items:start}
 .when{font-size:.8rem;color:var(--muted);font-weight:700}.when.now{color:var(--ok)}
@@ -197,7 +198,8 @@ h1{font-size:1.5rem}
 @media (max-width:760px){
   body.shell{display:block;padding-bottom:70px}
   .side{position:fixed;top:auto;bottom:0;left:0;right:0;z-index:5;height:auto;flex-direction:row;padding:4px 6px;border-right:0;border-top:1px solid var(--line)}
-  .brandmark,.side-foot{display:none}
+  .brandmark{display:none}
+  .userbar{padding:8px 12px}.userbar .uname{display:none}
   .side nav{flex-direction:row;justify-content:space-between}
   .side nav a{flex:1;font-size:.6rem;padding:6px 0;letter-spacing:-.2px}
   .shell main{padding:14px 14px 24px}.shell footer{padding:0 14px 24px}

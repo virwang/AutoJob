@@ -1,0 +1,5 @@
+*
+!requirements.txt
+!jobmatch
+!docs
+**/__pycache__
